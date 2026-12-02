@@ -11,36 +11,48 @@ record no token yet, ranks them by what their token would be worth if it launche
 with its record as it stands, and hands in a web dashboard with the board, a detail
 view for every protocol and the steps to farm it.
 
-## The model (radar-2)
+## The model (radar-3)
 
 Implied value is calibrated from the market the snapshot itself carries — not a
 fixed multiple. For each category, the median market-cap-per-dollar-of-TVL of the
-live-token protocols in that category (at least three of them, else the whole
-market's median of x0.21), clamped to 0.03–0.80 so one outlier never prices a
-category. A protocol's TVL is priced at its own category's multiple, then adjusted
-for seven-day growth, for how long it has run with no token, and for how many
-chains it runs on. No protocol name is special-cased.
+live-token protocols in that category, winsorized to [global/10, global x 2]
+(no single protocol, however extreme — one live ratio in this snapshot is x400 —
+can price a category), then shrunk toward the whole-market median of x0.21 with
+a prior of 3: (n x category median + 3 x global) / (n + 3), clamped to
+0.03–0.80. A protocol's TVL is priced at its own category's multiple, then
+adjusted for seven-day growth (dampened: one week is a noisy signal, so a spike
+can add at most 21%), for how long it has run with no token (a hump peaking at
+two years, fading gently after), and for how many chains it runs on
+(logarithmic, so the second chain matters more than the tenth). No protocol
+name is special-cased.
 
 - **198 protocols ranked** — every pre-token protocol the snapshot vouches for:
   all 40 watchlist protocols, plus every rankable one below (and above) the floor
   the watchlist leaves out. A $2.76B curator the list skips is ranked #2 here.
+  96 rows are priced mostly by their own category, 84 by a blend of a thin
+  category and the market, 18 by the market alone.
 - **144 pre-token protocols set aside**, with the reason each time: CEX, Bridge,
   Liquid Staking, versioned pools, wrapped/staked names — the house watchlist's
   own rule, applied to the whole snapshot, and shown in the dashboard.
 - **7-step farm plan per protocol**, each step with a cost and a time, derived
-  from the protocol's category, chains, TVL and age.
-- **Top 5:** Steakhouse Financial $548.6M, Sentora Curator $473.4M, Gauntlet
-  $326.7M, Veda $314.1M, USDD $150.3M. Total implied value $3.93B.
+  from the protocol's category, chains, TVL and age — every step varies: the
+  wallet step names the chain and its gas token, the gas costs follow the chain,
+  and the check-before-withdraw and the exit follow the category.
+- **Top 5:** Steakhouse Financial $768.9M, Sentora Curator $672.7M, Gauntlet
+  $459.4M, Veda $232.9M, USDD $201.7M. Total implied value $4.52B.
+- **Why this rank:** every row carries a one-sentence explanation drawn from
+  the model's own factors, shown in the detail view.
 
 ## The dashboard
 
 A static page, no framework and no network: search, category and chain filters,
 a watchlist-only toggle, sortable columns, pagination, three views (Board, Live
-token, Set aside) and a detail view for every protocol with the full model
-breakdown — the page recomputes each row from the snapshot figures and checks it
-against the number `board.json` carries. The Live view shows the 24 largest
-live-token protocols with their own market caps, the benchmark the board is
-priced on.
+token, Set aside) and a detail view for every protocol with a "why this rank"
+line plus the full model breakdown — the page recomputes each row from the
+snapshot figures and checks it against the number `board.json` carries. The
+Live view shows the 24 largest live-token protocols with their own market caps,
+the benchmark the board is priced on; live-token protocols are never ranked as
+farms, since they already trade.
 
 ## Running it
 

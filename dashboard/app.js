@@ -1,8 +1,9 @@
-// Token Radar (radar-2). Reads window.RADAR (written beside dashboard/ by main.ts) and renders
-// the ranked board, a filterable table, a per-protocol detail view with the model's own inputs
-// and the protocol's farm plan, the live-token view and the set-aside view. No network: every
-// byte it shows is in data.js. The page recomputes a row's implied value from the snapshot
-// figures (impliedOf), so the code and the board's data are visibly the same arithmetic.
+// Token Radar (radar-3). Reads window.RADAR (written beside dashboard/ by main.ts) and renders
+// the ranked board, a filterable table, a per-protocol detail view with the model's own inputs,
+// a "why this rank" line drawn from the model's factors, and the protocol's farm plan, the
+// live-token view and the set-aside view. No network: every byte it shows is in data.js. The
+// page recomputes a row's implied value from the snapshot figures (impliedOf), so the code and
+// the board's data are visibly the same arithmetic.
 (function () {
   'use strict';
 
@@ -145,20 +146,24 @@
   function modelPanel() {
     var m = DATA.model;
     var rows = DATA.benchmarks.slice(0, 12).map(function (b) {
+      var tag = b.source === 'category' ? 'category median' : b.source === 'blended' ? 'shrunk: ' + b.n + ' comp' + (b.n === 1 ? '' : 's') + ' + market' : 'global median';
       return el('tr', null,
         el('td', { text: b.category }),
         el('td', { class: 'num', text: String(b.n) }),
         el('td', { class: 'num', text: fmtMult(b.ratio) }),
-        el('td', null, el('span', { class: 'tag', text: b.source === 'category' ? 'category median' : 'global fallback' }))
+        el('td', null, el('span', { class: 'tag', text: tag }))
       );
     });
+    var src = { category: 0, blended: 0, global: 0 };
+    DATA.rows.forEach(function (r) { src[r.ratio_source] = (src[r.ratio_source] || 0) + 1; });
     return el('section', { class: 'panel model' },
       el('h2', { text: 'How implied value is computed' }),
       el('p', { class: 'sub', text: 'One function scores every row, from the snapshot figures alone. No protocol name is special-cased, and no row is hand-picked.' }),
       el('div', { class: 'formula' },
-        'implied = round( tvl_usd x ratio(category) x (1 + clamp(change_7d, ' + m.growth_floor + ', ' + m.growth_cap + ') / 100 x ' + m.growth_weight + ') x (' + m.maturity_floor + ' + min(age_days, ' + m.maturity_days + ') / ' + m.maturity_days + ' x ' + m.maturity_range + ') x (1 + ' + m.chain_step + ' x min(chains - 1, ' + m.chain_max_steps + ')) )'
+        'implied = round( tvl_usd x ratio(category) x (1 + clamp(change_7d, ' + m.growth_floor + ', ' + m.growth_cap + ') / 100 x ' + m.growth_weight + ') x (' + m.maturity_floor + ' + maturity(age_days) x ' + m.maturity_range + ') x min(' + m.chain_max + ', 1 + ' + m.chain_step + ' x log2(chains)) )'
       ),
-      el('p', { class: 'sub', text: 'ratio(category) is the median market-cap-per-dollar-of-TVL of the live-token protocols in that category (at least ' + m.ratio_min_n + ' of them, else the whole market median of ' + fmtMult(DATA.global_ratio) + '), clamped to ' + m.ratio_min + '–' + m.ratio_max + ' so one outlier never prices a category. Age is the time since the protocol was first listed; an unlisted age uses ' + m.unknown_age_days + ' days.' }),
+      el('p', { class: 'sub', text: 'ratio(category) is the median market-cap-per-dollar-of-TVL of the live-token protocols in that category, winsorized to ' + (DATA.global_ratio / 10).toFixed(3) + '–' + (DATA.global_ratio * 2).toFixed(2) + ' (no single protocol, however extreme, can price a category — one live ratio in this snapshot is x400), then shrunk toward the whole-market median of ' + fmtMult(DATA.global_ratio) + ' with a prior of ' + m.ratio_shrink_k + ': (n x category median + ' + m.ratio_shrink_k + ' x global) / (n + ' + m.ratio_shrink_k + '). ' + src.category + ' rows are priced mostly by their own category, ' + src.blended + ' by a blend of a thin category and the market, and ' + src.global + ' by the market alone. Every ratio is clamped to ' + m.ratio_min + '–' + m.ratio_max + '.' }),
+      el('p', { class: 'sub', text: 'Growth is dampened on purpose: one week is a noisy signal, so a single-week spike can add at most ' + Math.round((m.growth_cap / 100) * m.growth_weight * 100) + '% to a value. Maturity peaks at two years (' + m.maturity_peak_days + ' days) and fades gently to ' + (1 - m.maturity_fade) + ' by five years (' + m.maturity_fade_days + ' days): a long run with no token proves staying power, but past two years the launch signal fades. Chain breadth is logarithmic, so the second chain matters more than the tenth. Age is the time since the protocol was first listed; an unlisted age uses ' + m.unknown_age_days + ' days.' }),
       el('table', { class: 'bench' },
         el('caption', { class: 'sub', text: 'What the market pays per dollar of TVL, by category (the twelve largest).' }),
         el('thead', null, el('tr', null, el('th', { text: 'Category' }), el('th', { class: 'num', text: 'Priced' }), el('th', { class: 'num', text: 'Ratio' }), el('th', { text: 'Source' }))),
@@ -338,7 +343,12 @@
     });
     var similar = DATA.live.filter(function (l) { return l.category === row.category; }).slice(0, 3);
     var sameCategory = similar.length > 0;
-    if (!sameCategory) similar = DATA.live.slice(0, 3);
+    if (!sameCategory) {
+      // No live-token protocol in this category: compare with the three largest live-token
+      // protocols by TVL, not by market cap — the largest by market cap carry extreme
+      // market-cap-per-TVL ratios (one is x400) that would mislead the comparison.
+      similar = DATA.live.slice().sort(function (a, b) { return b.tvl_usd - a.tvl_usd; }).slice(0, 3);
+    }
     var simRows = similar.map(function (l) {
       return el('div', null,
         el('span', { text: l.name }),
@@ -353,6 +363,11 @@
       ),
       el('button', { class: 'close', type: 'button', 'aria-label': 'Close details', text: 'Close', onclick: function () { dialog.close(); } })
     ));
+    dialog.appendChild(el('section', { class: 'detail-section why' },
+      el('h3', { text: 'Why this rank' }),
+      el('p', { class: 'why-line', text: row.why_line }),
+      el('p', { class: 'sub', text: 'Drawn from the model\u2019s own factors — the TVL, the multiple it is priced at, the seven-day move, the age with no token and the chain breadth. The numbers below are the same arithmetic, factor by factor.' })
+    ));
     dialog.appendChild(el('section', { class: 'detail-section' },
       el('h3', { text: 'Implied value — how this number is made' }),
       el('div', { class: 'equation' },
@@ -364,7 +379,7 @@
         el('div', null, el('span', { text: 'Chain breadth (' + row.chains.length + ' chain' + (row.chains.length === 1 ? '' : 's') + ')' }), el('b', { class: 'num', text: fmtMult(row.chain_multiplier) })),
         el('div', { class: 'total' }, el('span', { text: 'Implied value' }), el('b', { class: 'num', text: fmtUsd(row.implied_value_usd) }))
       ),
-      el('p', { class: 'sub', text: 'Model ' + DATA.model_version + ': the page recomputes this row as ' + fmtUsd(recomputed) + (same ? ', the same number board.json carries.' : ', which differs from the board: the data would be stale.') + ' This is the entry\u2019s own estimate, not a price, and it says the protocol records no token — never that it has none.' })
+      el('p', { class: 'sub', text: 'Model ' + DATA.model_version + ': the page recomputes this row as ' + fmtUsd(recomputed) + (same ? ', the same number board.json carries.' : ', which differs from the board: the data would be stale.') + ' This is the entry\u2019s own estimate, not a price, and it says the protocol records no token — never that it has none. Live-token protocols are never ranked as farms: they already trade, so they appear only in the Live token view, where their market cap is a fact, not a model.' })
     ));
     dialog.appendChild(el('section', { class: 'detail-section' },
       el('h3', { text: 'Farm plan — seven steps' }),

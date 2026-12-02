@@ -1,4 +1,4 @@
-/* Token Radar (radar-2): one dark palette, no framework, no network. */
+/* Token Radar (radar-3): one dark palette, no framework, no network. */
 :root{
   --bg:#0c1320; --panel:#131e31; --panel2:#182642; --line:#25344e; --line2:#31436a;
   --text:#e9eef7; --muted:#93a3bd; --faint:#6b7d9c; --accent:#34d399; --amber:#fbbf24;
@@ -125,6 +125,11 @@ ol.steps b{display:block;font-weight:600}
 ol.steps .cost{display:block;color:var(--muted);font-size:13px;margin-top:2px}
 .note{background:#0a1120;border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:8px;
   padding:10px 13px;font-size:13.5px;color:var(--muted);margin-top:12px}
+/* why this rank: the model's own reasoning, one sentence, in a callout */
+.detail-section.why{border-top:0;margin-top:0;padding-top:4px}
+.why-line{background:#0a1120;border:1px solid var(--line2);border-left:3px solid var(--accent);
+  border-radius:8px;padding:12px 14px;font-size:15px;line-height:1.6;margin:8px 0 6px}
+.why-line b{color:var(--amber)}
 .setaside{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-top:10px}
 .set-card{background:#0a1120;border:1px solid var(--line);border-radius:11px;padding:13px 15px}
 .set-card b{font-size:20px}
