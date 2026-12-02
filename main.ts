@@ -1,11 +1,13 @@
-// Token Radar (radar-3): a Node 22 program, standard library only.
+// Token Radar (radar-4): a Node 22 program, standard library only.
 //
 // Reads the sealed snapshot from /input/snapshot.json (or --input <file|dir>), scores every
-// rankable pre-token protocol with the model in lib/model.ts, writes the ranked board to
-// /output/board.json and the dashboard's data to /output/data.js, copies this repository's
-// dashboard/ and screenshots/ to /output, and writes /output/dossier.json with the vendored
-// make.fun library. The program runs twice and must write the same bytes both times: the model
-// is a pure function of the snapshot, so it does.
+// rankable pre-token protocol with the model in lib/model.ts — implied value is a fitted
+// launch value times a fitted launch odds, with hold-out evidence, ranges, farm verdicts
+// and a full ledger of the snapshot — writes the ranked board to /output/board.json and the
+// dashboard's data to /output/data.js, copies this repository's dashboard/ and screenshots/
+// to /output, and writes /output/dossier.json with the vendored make.fun library. The
+// program runs twice and must write the same bytes both times: every fit is a pure function
+// of the snapshot, and the bootstrap refits use a fixed seed, so it does.
 //
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts --input ../input/snapshot.json
@@ -13,6 +15,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 import { boardIssue, buildRadar, dataScript, parseSnapshot } from './lib/model.ts';
 import { buildDossier } from './vendor/makefun-board.ts';
 
@@ -40,7 +43,10 @@ if (!existsSync(inputFile)) {
 const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
 const snapshot = parseSnapshot(readFileSync(inputFile, 'utf8'));
-const { board, radar } = buildRadar(snapshot);
+// The check strip's checksum: the first eight hex digits of this file's own sha256, so the
+// page can show the board was built by exactly this program.
+const checksum = createHash('sha256').update(readFileSync(fileURLToPath(import.meta.url))).digest('hex').slice(0, 8);
+const { board, radar } = buildRadar(snapshot, checksum);
 const issue = boardIssue(board, snapshot);
 if (issue !== null) {
   process.stderr.write(`token radar: the model wrote a board the gate refuses: ${issue}\n`);
@@ -84,5 +90,14 @@ writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEX
 
 process.stdout.write(
   `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows scored (${radar.pre_token_size} pre-token, ${radar.excluded.length} set-aside reasons)\n` +
+    `token radar: launch value log10(mcap) = ${radar.fit.value.a} + ${radar.fit.value.b} x log10(TVL) on ${radar.fit.value.n} comps; walk-forward miss x${radar.fit.value.wf_miss} vs flat x${radar.fit.value.flat_wf_miss}; odds Brier ${radar.fit.odds.brier_10fold} (10-fold) vs base ${radar.fit.odds.brier_base}\n` +
+    `token radar: total implied ${fmtUsd(radar.total_implied_usd)}; verdicts FARM ${radar.verdict_counts.FARM} / THIN ${radar.verdict_counts.THIN} / SKIP ${radar.verdict_counts.SKIP}; ledger ${radar.ledger_total}/${snapshot.protocols.length}; checksum ${checksum}\n` +
     `token radar: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')} (${dash.length} files), ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n`,
 );
+
+/** Format a dollar amount for the log line. */
+function fmtUsd(n: number): string {
+  if (Math.abs(n) >= 1e9) return '$' + (n / 1e9).toFixed(2) + 'B';
+  if (Math.abs(n) >= 1e6) return '$' + (n / 1e6).toFixed(1) + 'M';
+  return '$' + Math.round(n / 1e3) + 'K';
+}

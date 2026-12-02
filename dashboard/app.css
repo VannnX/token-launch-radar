@@ -11,8 +11,8 @@ body{margin:0;background:var(--bg);color:var(--text);
   font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
   -webkit-font-smoothing:antialiased}
 a{color:var(--accent)}
-.skip{position:absolute;left:-9999px;top:0;background:var(--accent);color:#06281c;padding:8px 14px;border-radius:0 0 8px 0;font-weight:700}
-.skip:focus{left:0}
+a.skip{position:absolute;left:-9999px;top:0;background:var(--accent);color:#06281c;padding:8px 14px;border-radius:0 0 8px 0;font-weight:700}
+a.skip:focus{left:0}
 .shell{max-width:1180px;margin:0 auto;padding:26px 20px 60px}
 .num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .sub{color:var(--muted);font-size:13px;line-height:1.5}
@@ -115,7 +115,7 @@ dialog.detail::backdrop{background:rgba(4,8,16,.72)}
 .close:hover{color:var(--text);border-color:var(--faint)}
 .equation{display:grid;grid-template-columns:1fr 1fr;gap:8px 22px;margin:6px 0 10px}
 .equation div{display:flex;justify-content:space-between;gap:10px;border-bottom:1px dashed var(--line);padding:7px 0}
-.equation span{color:var(--muted);font-size:13px}
+.equation span{color:var(--muted);font-size:13px;white-space:nowrap}
 .equation b{font-size:14px}
 .equation .total{grid-column:1/-1;border-bottom:0}
 .equation .total b{color:var(--amber);font-size:17px}
@@ -143,3 +143,43 @@ footer{margin-top:26px;padding-top:16px;border-top:1px solid var(--line);color:v
   .field input{width:100%}
   .count{margin-left:0}
 }
+
+/* radar-4 additions: check strip, farm sandbox, verdict pills, ledger, bench tags */
+.checkstrip{background:#0f2e1f;border:1px solid #1f5c3a;border-radius:var(--radius);padding:11px 16px;
+  margin-top:16px;font-size:13px;color:#b8e6cc;line-height:1.55}
+.checkstrip b{color:var(--accent)}
+.checkstrip.bad{background:#2e1a0f;border-color:#5c3a1f;color:#f5cdb8}
+.checkstrip.bad b{color:var(--red)}
+
+.sandbox .sub{margin:0 0 14px}
+.sandbox-controls{display:flex;gap:18px;flex-wrap:wrap;margin-bottom:12px}
+.sandbox-group{display:flex;flex-direction:column;gap:6px}
+.sandbox-label{font-size:12px;color:var(--muted);font-weight:600}
+.segs{display:flex;background:#0a1120;border:1px solid var(--line2);border-radius:9px;padding:3px;gap:3px}
+.seg{background:transparent;border:0;color:var(--muted);font:inherit;font-size:13.5px;font-weight:600;
+  padding:7px 13px;border-radius:7px;cursor:pointer}
+.seg.on{background:var(--amber);color:#2b1d02}
+.seg:hover{color:var(--text)}
+.seg.on:hover{color:#2b1d02}
+.sandbox-counts{font-size:13.5px;color:var(--text);margin:0}
+.sandbox-counts b{color:var(--amber)}
+
+.pill.verdict{font-size:11.5px;letter-spacing:.04em}
+.pill.verdict.farm{background:rgba(52,211,153,.15);color:var(--accent);border:1px solid rgba(52,211,153,.4)}
+.pill.verdict.thin{background:rgba(251,191,36,.13);color:var(--amber);border:1px solid rgba(251,191,36,.4)}
+.pill.verdict.skip{background:rgba(148,163,184,.2);color:#dbe3ef;border:1px solid rgba(148,163,184,.55)}
+
+.bench .tag.kept{color:var(--accent);border-color:rgba(52,211,153,.4)}
+.bench .tag.cut{color:var(--faint)}
+.bench td .tag{margin-left:0}
+
+.ledger-bar{display:flex;height:14px;border-radius:99px;overflow:hidden;background:#0a1120;border:1px solid var(--line);margin:4px 0 14px}
+.ledger-bar i{display:block;height:100%}
+.ledger-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px 22px}
+.ledger-item{display:flex;align-items:center;gap:8px;font-size:13.5px;padding:3px 0}
+.ledger-item .dot{width:10px;height:10px;border-radius:3px;flex:none}
+.ledger-item span{color:var(--muted);flex:1}
+.ledger-item b{font-size:14px}
+.giants{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px 18px;margin-top:8px}
+.giant{display:flex;justify-content:space-between;gap:10px;font-size:13.5px;border-bottom:1px dashed var(--line);padding:5px 0}
+.giant .sub{flex:1;text-align:right}

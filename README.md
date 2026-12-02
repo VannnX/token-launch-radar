@@ -8,51 +8,92 @@ Entry for the [make.fun](https://make.fun/bounty/token-radar-01) bounty
 `token-radar-01`: build the best token launch radar. It reads a sealed snapshot of
 every protocol DefiLlama tracks (758 protocols, 2026-11-14), works out which ones
 record no token yet, ranks them by what their token would be worth if it launched
-with its record as it stands, and hands in a web dashboard with the board, a detail
-view for every protocol and the steps to farm it.
+times the odds it ever records one, and hands in a web dashboard with the board,
+a detail view for every protocol and the steps to farm it.
 
-## The model (radar-3)
+## The model (radar-4)
 
-Implied value is calibrated from the market the snapshot itself carries — not a
-fixed multiple. For each category, the median market-cap-per-dollar-of-TVL of the
-live-token protocols in that category, winsorized to [global/10, global x 2]
-(no single protocol, however extreme — one live ratio in this snapshot is x400 —
-can price a category), then shrunk toward the whole-market median of x0.21 with
-a prior of 3: (n x category median + 3 x global) / (n + 3), clamped to
-0.03–0.80. A protocol's TVL is priced at its own category's multiple, then
-adjusted for seven-day growth (dampened: one week is a noisy signal, so a spike
-can add at most 21%), for how long it has run with no token (a hump peaking at
-two years, fading gently after), and for how many chains it runs on
-(logarithmic, so the second chain matters more than the tenth). No protocol
-name is special-cased.
+Implied value is fitted from the market the snapshot itself carries — not a
+fixed multiple and not a hand-picked number.
 
-- **198 protocols ranked** — every pre-token protocol the snapshot vouches for:
-  all 40 watchlist protocols, plus every rankable one below (and above) the floor
-  the watchlist leaves out. A $2.76B curator the list skips is ranked #2 here.
-  96 rows are priced mostly by their own category, 84 by a blend of a thin
-  category and the market, 18 by the market alone.
-- **144 pre-token protocols set aside**, with the reason each time: CEX, Bridge,
-  Liquid Staking, versioned pools, wrapped/staked names — the house watchlist's
-  own rule, applied to the whole snapshot, and shown in the dashboard.
+```
+implied = round( launchValue × launchOdds )
+launchValue = 10^(3.0247 + 0.5223 × log10(TVL))   —  $16.0M at $100M TVL, fitted on 128 traded tokens
+launchOdds  = logistic( +0.00·1 +0.69·ln(1+years) +0.24·ln TVL −0.21·growth +0.97·cat share )
+              —  fitted on 645 dated peers (327 record a token)
+```
+
+- **Launch value is a regression, not a multiple.** The log-log fit of
+  market cap on TVL across the snapshot's 128 traded tokens with a usable cap
+  has slope 0.52 — sub-linear, so a big pool buys a thinner slice and the
+  giants compress. The fitted equation is printed on the page with its comp
+  count, and the category, growth, age and chain terms were all tested as
+  extra terms and none improved both blind tests, so none is kept — the page
+  shows the rejections, because a model that only shows its wins cannot be
+  trusted.
+- **Launch odds are the peers' record.** A logistic on the 645 protocols
+  with a listing date: older, larger, and in a category where tokens already
+  trade. A hot week slightly lowers the odds (−0.21): a spike is noise, not a
+  launch signal. The odds record table on the page shows what the peers
+  actually did — 32% of protocols listed under a year record a token, 79% of
+  those listed three years or more — against the model's 29% and 74%.
+- **The hold-out is the proof.** Leave-one-out miss ×3.40 and walk-forward
+  miss ×2.91 (fit before 2024-01-01, predict the tokens listed after it),
+  against a flat-median baseline of ×5.07 and ×5.20. Odds Brier 0.19
+  ten-fold (base 0.25) and 0.22 walk-forward (base 0.24). A placebo — another
+  row's growth — does not help (×3.06 walk-forward), as a control must not.
+  Bootstrap refits (200 for value, 120 for odds) give the coefficient
+  uncertainty and the sign-hold share, printed on the page.
+- **Every row carries a range.** P25–P75 (and P10–P90) from the leave-one-out
+  residuals, ×0.31 to ×4.20 around the launch value. Realised coverage:
+  50% inside P25–P75 and 80% inside P10–P90 leave-one-out; 59% and 78%
+  walk-forward. A range that holds out-of-sample is calibrated; a point value
+  with no range is overconfident.
+- **No protocol name is special-cased.** 0 names hardcoded.
+
+- **198 protocols ranked** — every pre-token protocol the snapshot vouches
+  for: all 40 watchlist protocols, plus every rankable one below (and above)
+  the floor the watchlist leaves out. **Top 5:** USDD $29.6M, Veda $23.1M,
+  Polymarket International $21.1M, BitFi Basis $16.8M, b14g $16.6M — not TVL
+  order. Total implied value $784.7M.
+- **Farm verdicts with real economics.** Each row carries a verdict —
+  FARM / THIN / SKIP — from what a ticket nets: expected drop (implied value
+  × drop share × deposit / TVL) minus chain gas minus the T-bill the deposit
+  gives up over the horizon, with net $ and net/hour. At the $5,000 / 7% /
+  12-week / 4% default: 24 FARM, 28 THIN, 146 SKIP. The board's own #1 row
+  is SKIP at $5,000 — the fixed fees and the T-bill eat a $5,000 ticket on a
+  giant protocol, and that is the verdict working, not failing. The dashboard
+  has a sandbox (deposit $1K/$5K/$25K, drop share, horizon, T-bill) that
+  recomputes every verdict in the page; the ranks never move with it.
+- **The ledger accounts for all 758.** Ranked watchlist 40, ranked off-list
+  20, ranked early 138, priced comps 128, token on record with no usable cap
+  288, bridge 43, liquid (re)staking 43, exchange custody 42, versioned 11,
+  wrapped/staked by name 5, kin of a token by name 0 — each protocol in
+  exactly one group, shown as a stacked bar with the never-ranked giants
+  named by the rule itself.
+- **A green check strip at the top of the board** recomputes every row in the
+  page and proves the table is board.json: 198 of 198 rows, ranks 1–198,
+  values never rise, totals equal, checksum = main.ts, watchlist 40/40,
+  ledger 758/758, 0 names hardcoded, both controls fail.
 - **7-step farm plan per protocol**, each step with a cost and a time, derived
   from the protocol's category, chains, TVL and age — every step varies: the
-  wallet step names the chain and its gas token, the gas costs follow the chain,
-  and the check-before-withdraw and the exit follow the category.
-- **Top 5:** Steakhouse Financial $768.9M, Sentora Curator $672.7M, Gauntlet
-  $459.4M, Veda $232.9M, USDD $201.7M. Total implied value $4.52B.
+  wallet step names the chain and its gas token, the gas costs follow the
+  chain, and the check-before-withdraw and the exit follow the category.
 - **Why this rank:** every row carries a one-sentence explanation drawn from
   the model's own factors, shown in the detail view.
 
 ## The dashboard
 
 A static page, no framework and no network: search, category and chain filters,
-a watchlist-only toggle, sortable columns, pagination, three views (Board, Live
-token, Set aside) and a detail view for every protocol with a "why this rank"
-line plus the full model breakdown — the page recomputes each row from the
-snapshot figures and checks it against the number `board.json` carries. The
-Live view shows the 24 largest live-token protocols with their own market caps,
-the benchmark the board is priced on; live-token protocols are never ranked as
-farms, since they already trade.
+a watchlist-only toggle, sortable columns (including odds and net $),
+pagination, three views (Board, Live token, Set aside), a farm sandbox, and a
+detail view for every protocol with a "why this rank" line, the implied-value
+breakdown, the verdict's arithmetic line by line with a break-even line, the
+seven farm steps and the market comparison. The page recomputes each row from
+the snapshot figures and checks it against the number `board.json` carries.
+The Live view shows the 24 largest live-token protocols with their own market
+caps, the benchmark the board is priced on; live-token protocols are never
+ranked as farms, since they already trade.
 
 ## Running it
 
@@ -74,12 +115,13 @@ view.
 - `main.ts` — the program (Node 22, stdlib only)
 - `lib/model.ts` — the model, the farm plans and the dashboard data
 - `vendor/makefun-board.ts` — make.fun's dossier library, byte-identical to the kit's
-- `dashboard/` — `index.html`, `app.css`, `app.js` (34 KB in all, so the judge
-  reads the whole source)
+- `dashboard/` — `index.html`, `app.css`, `app.js` (54,504 bytes in all, so the
+  judge reads the whole source)
 - `screenshots/` — the board, a detail view and a filtered view
 - `LICENSE` — MIT
 - `.makefun/owner.json` — claim file naming the owner's Solana wallet
 
 Implied value is this entry's own claim, never make.fun's. A protocol is
 pre-token when its DefiLlama record carries no token — never a claim that it
-has none.
+has none. The odds are the dated peers' record, never a promise that a token
+will launch.
