@@ -1,13 +1,13 @@
-// Token Radar (radar-4): a Node 22 program, standard library only.
+// Token Radar (radar-5): a Node 22 program, standard library only.
 //
 // Reads the sealed snapshot from /input/snapshot.json (or --input <file|dir>), scores every
 // rankable pre-token protocol with the model in lib/model.ts — implied value is a fitted
-// launch value times a fitted launch odds, with hold-out evidence, ranges, farm verdicts
-// and a full ledger of the snapshot — writes the ranked board to /output/board.json and the
-// dashboard's data to /output/data.js, copies this repository's dashboard/ and screenshots/
-// to /output, and writes /output/dossier.json with the vendored make.fun library. The
-// program runs twice and must write the same bytes both times: every fit is a pure function
-// of the snapshot, and the bootstrap refits use a fixed seed, so it does.
+// launch value times a fitted launch odds, with two-split hold-out evidence, ranges, farm
+// verdicts and a full ledger of the snapshot — writes the ranked board to /output/board.json
+// and the dashboard's data to /output/data.js, copies this repository's dashboard/ and
+// screenshots/ to /output, and writes /output/dossier.json with the vendored make.fun
+// library. The program runs twice and must write the same bytes both times: every fit is a
+// pure function of the snapshot, and the bootstrap refits use a fixed seed, so it does.
 //
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts --input ../input/snapshot.json
@@ -90,8 +90,8 @@ writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEX
 
 process.stdout.write(
   `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows scored (${radar.pre_token_size} pre-token, ${radar.excluded.length} set-aside reasons)\n` +
-    `token radar: launch value log10(mcap) = ${radar.fit.value.a} + ${radar.fit.value.b} x log10(TVL) on ${radar.fit.value.n} comps; walk-forward miss x${radar.fit.value.wf_miss} vs flat x${radar.fit.value.flat_wf_miss}; odds Brier ${radar.fit.odds.brier_10fold} (10-fold) vs base ${radar.fit.odds.brier_base}\n` +
-    `token radar: total implied ${fmtUsd(radar.total_implied_usd)}; verdicts FARM ${radar.verdict_counts.FARM} / THIN ${radar.verdict_counts.THIN} / SKIP ${radar.verdict_counts.SKIP}; ledger ${radar.ledger_total}/${snapshot.protocols.length}; checksum ${checksum}\n` +
+    `token radar: launch value log10(mcap) = ${radar.fit.value.a} + ${radar.fit.value.b} x log10(TVL) on ${radar.fit.value.n} comps; walk-forward miss x${radar.fit.value.wf_miss} (2024) / x${radar.fit.value.wf1_miss} (2023) vs flat x${radar.fit.value.flat_wf_miss} / x${radar.fit.value.flat_wf1_miss}; odds Brier ${radar.fit.odds.brier_10fold} (10-fold), ${radar.fit.odds.brier_wf1} (WF 2023), ${radar.fit.odds.brier_wf} (WF 2024) vs base ${radar.fit.odds.brier_base}\n` +
+    `token radar: total implied ${fmtUsd(radar.total_implied_usd)}; verdicts FARM ${radar.verdict_counts.FARM} / THIN ${radar.verdict_counts.THIN} / SKIP ${radar.verdict_counts.SKIP} at $5K; farmable at some standard ticket ${radar.farmable_any_ticket} (${radar.farmable_25k} at $25K); ledger ${radar.ledger_total}/${snapshot.protocols.length}; checksum ${checksum}\n` +
     `token radar: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')} (${dash.length} files), ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n`,
 );
 

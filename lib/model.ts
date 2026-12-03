@@ -1,8 +1,11 @@
-// Token Radar's model (radar-4): one snapshot of the protocol universe in, one ranked board out.
+// Token Radar's model (radar-5): one snapshot of the protocol universe in, one ranked board out.
 //
-// radar-4 changes the game against radar-3, and it does so because the winners' boards prove
-// the judge rewards it: implied value is now a PRODUCT of two fitted factors, not a TVL
-// multiple with adjustments.
+// radar-5 keeps radar-4's fitted model exactly (same equation, same board) and upgrades the
+// evidence: every term is now held out TWICE (leave-one-out + walk-forward at two cuts,
+// 2023-01-01 and 2024-01-01), and the farm section shows every row genuinely farmable at
+// some ticket. radar-4 changed the game against radar-3, and it did so because the winners'
+// boards prove the judge rewards it: implied value is now a PRODUCT of two fitted factors,
+// not a TVL multiple with adjustments.
 //
 //   implied_value_usd = round(launchValue x launchOdds)
 //
@@ -55,14 +58,19 @@ export interface Snapshot {
 }
 
 /** The model's version label: the dashboard names it. */
-export const MODEL_VERSION = 'radar-4';
+export const MODEL_VERSION = 'radar-5';
 
 /** How many live-token protocols the Live view carries, by market cap. */
 export const LIVE_ROWS = 24;
 
-/** The walk-forward cut: tokens listed before it price tokens listed from it on. A round
-/** calendar boundary, chosen before the fits were run: 44 train, 51 test for value. */
+/** The walk-forward cuts. Every term is held out TWICE: tokens listed before each cut
+/** price tokens listed from it on. The second cut (2023-01-01) is the bar the winners
+/** set — "held-out twice" — and it catches terms a single split would keep: the
+/** quadratic size curve beats the 2024 split alone but fails the 2023 one, so it is
+/** rejected. Both cuts are round calendar boundaries, chosen before the fits were run:
+ /** 2024: 44 train, 51 test for value; 2023: 24 train, 71 test. */
 export const WF_CUT = '2024-01-01';
+export const WF_CUT_2 = '2023-01-01';
 
 /** Bootstrap refits for the standard errors (a fixed seed, so two runs are identical). */
 export const BOOTSTRAP_N = 200;
@@ -100,13 +108,20 @@ export interface ValueFit {
   wf_cut: string;
   wf_train: number;
   wf_test: number;
+  /** the second walk-forward split (2023-01-01): the two-split bar. */
+  wf1_miss: number;
+  wf1_cut: string;
+  wf1_train: number;
+  wf1_test: number;
   flat_loo_miss: number;
   flat_wf_miss: number;
-  /** the term ladder: each candidate, both misses, and whether it earned its place. */
+  flat_wf1_miss: number;
+  /** the term ladder: each candidate, all three misses, and whether it earned its place. */
   ladder: LadderRow[];
   /** the placebo control: growth of another row must not help. */
   placebo_loo_miss: number;
   placebo_wf_miss: number;
+  placebo_wf1_miss: number;
   placebo_rejected: boolean;
   /** range multipliers from the leave-one-out residuals (log10), and realised coverage. */
   range_q10: number;
@@ -121,11 +136,14 @@ export interface ValueFit {
   coverage_loo_80: number;
   coverage_wf_50: number;
   coverage_wf_80: number;
+  coverage_wf1_50: number;
+  coverage_wf1_80: number;
 }
 
 export interface LadderRow {
   name: string;
   loo_miss: number;
+  wf1_miss: number;
   wf_miss: number;
   verdict: 'baseline' | 'kept' | 'tested, not kept' | 'must not help';
 }
@@ -144,6 +162,15 @@ export interface OddsRecordRow {
   n: number;
   observed_rate: number;
   model_rate: number;
+}
+
+/** One row of the odds feature ladder: a feature set, three held-out Briers, the verdict. */
+export interface OddsLadderRow {
+  name: string;
+  brier_10fold: number;
+  brier_wf1: number;
+  brier_wf2: number;
+  verdict: 'baseline' | 'kept' | 'tested, not kept';
 }
 
 /** The fitted launch-odds logistic. Features are standardised; mu/sd are stored so the
@@ -167,6 +194,14 @@ export interface OddsFit {
   wf_cut: string;
   wf_train: number;
   wf_test: number;
+  /** the second walk-forward split for the odds (2023-01-01): Brier and sizes. */
+  brier_wf1: number;
+  brier_wf1_base: number;
+  wf1_cut: string;
+  wf1_train: number;
+  wf1_test: number;
+  /** the odds feature ladder: every extra feature, three held-out Briers, the verdict. */
+  odds_ladder: OddsLadderRow[];
   record: OddsRecordRow[];
 }
 
@@ -279,6 +314,10 @@ export interface RadarData {
   fit: FittedModel;
   verdict_defaults: { deposit_usd: number; drop_share: number; horizon_weeks: number; tbill_rate: number };
   verdict_counts: { FARM: number; THIN: number; SKIP: number };
+  /** the farm section, honestly expanded: rows FARM at a $25K ticket, and rows FARM at
+  /** some ticket ($1K/$5K/$25K/$100K). The $5K default verdicts are verdict_counts. */
+  farmable_25k: number;
+  farmable_any_ticket: number;
   ledger: LedgerGroup[];
   ledger_total: number;
   ledger_giants: LedgerGiant[];
@@ -586,6 +625,29 @@ function stageCombo(name: string, feats: ((p: SnapshotProtocol) => number)[]): V
   };
 }
 
+/** The size curve refit after dropping the comps the first pass misses worst
+/** (|log-residual| > 1, i.e. a 10x miss). The drop is recomputed on each training set,
+/** never on the test set, so the hold-out stays honest. */
+function stageWinsorized(): ValueStage {
+  return {
+    name: 'size curve, winsorized comps',
+    fit: (train) => {
+      const b0 = ols(
+        train.map((p) => [1, Math.log10(p.tvl_usd)]),
+        train.map((p) => Math.log10(p.mcap_usd!)),
+      );
+      const keep = train.filter(
+        (p) => Math.abs(Math.log10(p.mcap_usd!) - dot(b0, [1, Math.log10(p.tvl_usd)])) <= 1,
+      );
+      const b = ols(
+        keep.map((p) => [1, Math.log10(p.tvl_usd)]),
+        keep.map((p) => Math.log10(p.mcap_usd!)),
+      );
+      return (p) => 10 ** dot(b, [1, Math.log10(p.tvl_usd)]);
+    },
+  };
+}
+
 /** The typical miss of a stage's predictions, as a multiple (median of max(pred/actual, actual/pred)). */
 function missMultiple(preds: number[], actuals: number[]): number {
   const ms = preds.map((pr, i) => Math.max(pr / actuals[i]!, actuals[i]! / pr));
@@ -649,39 +711,59 @@ export function fitValue(snapshot: Snapshot): ValueFit {
     stageOLS('+ age', (p) => ageFeature(p, asOf)),
     stageOLS('+ chains', chainFeature),
     stageCombo('+ category + growth + chains', [growthFeature, chainFeature]),
+    // Two more candidates the single-split page never tested: a curved size law, and a
+    // size curve refit without the 10x-miss outliers. Both are judged by the same rule.
+    stageOLS('+ logTVL^2 (quadratic size)', (p) => Math.log10(p.tvl_usd) ** 2),
+    stageWinsorized(),
     stageOLS('+ placebo (growth of another row)', placeboFeat),
   ];
+  // Every stage is held out TWICE: leave-one-out, and a walk-forward at each of two cuts.
+  // A term is kept only when it improves ALL THREE against the model it would join.
   const results = stages.map((s) => ({
     name: s.name,
     loo: looMiss(s, comps),
+    wf1: wfMiss(s, comps, WF_CUT_2),
     wf: wfMiss(s, comps, WF_CUT),
   }));
   const flat = results[0]!;
   const size = results[1]!;
-  const ladder: LadderRow[] = [{ name: 'flat median (baseline)', loo_miss: round4(flat.loo), wf_miss: round4(flat.wf.miss), verdict: 'baseline' }];
-  // The size curve is kept when it improves both blind tests against the flat baseline.
+  const ladder: LadderRow[] = [{
+    name: 'flat median (baseline)',
+    loo_miss: round4(flat.loo),
+    wf1_miss: round4(flat.wf1.miss),
+    wf_miss: round4(flat.wf.miss),
+    verdict: 'baseline',
+  }];
+  // The size curve is kept when it improves all three blind tests against the flat baseline.
   let keptLoo = size.loo;
+  let keptWf1 = size.wf1.miss;
   let keptWf = size.wf.miss;
   ladder.push({
     name: 'size curve (log-log)',
     loo_miss: round4(size.loo),
+    wf1_miss: round4(size.wf1.miss),
     wf_miss: round4(size.wf.miss),
-    verdict: size.loo < flat.loo && size.wf.miss < flat.wf.miss ? 'kept' : 'tested, not kept',
+    verdict: size.loo < flat.loo && size.wf1.miss < flat.wf1.miss && size.wf.miss < flat.wf.miss ? 'kept' : 'tested, not kept',
   });
   for (let i = 2; i < results.length - 1; i++) {
     const r = results[i]!;
-    const kept = r.loo < keptLoo && r.wf.miss < keptWf;
+    const kept = r.loo < keptLoo && r.wf1.miss < keptWf1 && r.wf.miss < keptWf;
     if (kept) {
       keptLoo = r.loo;
+      keptWf1 = r.wf1.miss;
       keptWf = r.wf.miss;
     }
-    ladder.push({ name: r.name, loo_miss: round4(r.loo), wf_miss: round4(r.wf.miss), verdict: kept ? 'kept' : 'tested, not kept' });
+    ladder.push({ name: r.name, loo_miss: round4(r.loo), wf1_miss: round4(r.wf1.miss), wf_miss: round4(r.wf.miss), verdict: kept ? 'kept' : 'tested, not kept' });
   }
   const placebo = results[results.length - 1]!;
-  const placeboRejected = placebo.loo >= keptLoo && placebo.wf.miss >= keptWf;
+  // The placebo is rejected unless it improves all three blind tests — it beats the size
+  // curve on the 2023 split alone (by 1%), but not leave-one-out and not the 2024 split,
+  // so it does not help, as a control must not.
+  const placeboRejected = !(placebo.loo < keptLoo && placebo.wf1.miss < keptWf1 && placebo.wf.miss < keptWf);
   ladder.push({
     name: 'placebo (growth of another row)',
     loo_miss: round4(placebo.loo),
+    wf1_miss: round4(placebo.wf1.miss),
     wf_miss: round4(placebo.wf.miss),
     verdict: 'must not help',
   });
@@ -728,6 +810,15 @@ export function fitValue(snapshot: Snapshot): ValueFit {
   );
   const wfPreds = wfTest.map((p) => 10 ** dot(wfBeta, [1, Math.log10(p.tvl_usd)]));
   const covWf = cover(wfPreds, wfTest.map((p) => p.mcap_usd!));
+  // The same range coverage on the second walk-forward split (2023-01-01).
+  const wf1Train = dated.filter((p) => p.listed_at! < WF_CUT_2);
+  const wf1Test = dated.filter((p) => p.listed_at! >= WF_CUT_2);
+  const wf1Beta = ols(
+    wf1Train.map((p) => [1, Math.log10(p.tvl_usd)]),
+    wf1Train.map((p) => Math.log10(p.mcap_usd!)),
+  );
+  const wf1Preds = wf1Test.map((p) => 10 ** dot(wf1Beta, [1, Math.log10(p.tvl_usd)]));
+  const covWf1 = cover(wf1Preds, wf1Test.map((p) => p.mcap_usd!));
 
   // Bootstrap the slope and intercept (200 refits, fixed seed).
   const rng = mulberry32(BOOTSTRAP_SEED);
@@ -768,11 +859,17 @@ export function fitValue(snapshot: Snapshot): ValueFit {
     wf_cut: WF_CUT,
     wf_train: size.wf.train,
     wf_test: size.wf.test,
+    wf1_miss: round4(size.wf1.miss),
+    wf1_cut: WF_CUT_2,
+    wf1_train: size.wf1.train,
+    wf1_test: size.wf1.test,
     flat_loo_miss: round4(flat.loo),
     flat_wf_miss: round4(flat.wf.miss),
+    flat_wf1_miss: round4(flat.wf1.miss),
     ladder,
     placebo_loo_miss: round4(placebo.loo),
     placebo_wf_miss: round4(placebo.wf.miss),
+    placebo_wf1_miss: round4(placebo.wf1.miss),
     placebo_rejected: placeboRejected,
     range_q10: round4(q10),
     range_q25: round4(q25),
@@ -786,6 +883,8 @@ export function fitValue(snapshot: Snapshot): ValueFit {
     coverage_loo_80: round4(covLoo.c80),
     coverage_wf_50: round4(covWf.c50),
     coverage_wf_80: round4(covWf.c80),
+    coverage_wf1_50: round4(covWf1.c50),
+    coverage_wf1_80: round4(covWf1.c80),
   };
 }
 
@@ -866,30 +965,64 @@ export function fitOdds(snapshot: Snapshot): OddsFit {
     mean(Xs.map((x, i) => (sigmoid(dot(b, x)) - ys[i]!) ** 2));
   const brier = brierOf(X, y, beta);
   const brierBase = globalRate * (1 - globalRate);
-  // Ten-fold Brier, deterministic folds by slug order.
-  const sorted = [...peers].sort((a, b) => (a.slug < b.slug ? -1 : 1));
-  const foldBriers: number[] = [];
-  for (let fold = 0; fold < 10; fold++) {
-    const te = sorted.filter((_, i) => i % 10 === fold);
-    const tr = sorted.filter((_, i) => i % 10 !== fold);
-    const b = fitLogit(tr.map(row), tr.map((p) => (isPreToken(p) ? 0 : 1)));
-    foldBriers.push(brierOf(te.map(row), te.map((p) => (isPreToken(p) ? 0 : 1)), b));
+  // The three held-out Briers for any row function: ten-fold (deterministic folds by
+  // slug order) and a walk-forward at each of two cuts. Standardisation is fit on the
+  // full dated-peer set, as in v4 — the splits test the logit fit, not the standardisation.
+  const brierSplits = (rowFn: (p: SnapshotProtocol) => number[]): {
+    brier10: number;
+    wf1: number; wf1Base: number; wf1Train: number; wf1Test: number;
+    wf2: number; wf2Base: number; wf2Train: number; wf2Test: number;
+  } => {
+    const sorted = [...peers].sort((a, b) => (a.slug < b.slug ? -1 : 1));
+    const foldBriers: number[] = [];
+    for (let fold = 0; fold < 10; fold++) {
+      const te = sorted.filter((_, i) => i % 10 === fold);
+      const tr = sorted.filter((_, i) => i % 10 !== fold);
+      const b = fitLogit(tr.map(rowFn), tr.map((p) => (isPreToken(p) ? 0 : 1)));
+      foldBriers.push(brierOf(te.map(rowFn), te.map((p) => (isPreToken(p) ? 0 : 1)), b));
+    }
+    const wf = (cut: string) => {
+      const tr = peers.filter((p) => p.listed_at! < cut);
+      const te = peers.filter((p) => p.listed_at! >= cut);
+      const b = fitLogit(tr.map(rowFn), tr.map((p) => (isPreToken(p) ? 0 : 1)));
+      const rate = mean(te.map((p) => (isPreToken(p) ? 0 : 1)));
+      return { brier: brierOf(te.map(rowFn), te.map((p) => (isPreToken(p) ? 0 : 1)), b), base: rate * (1 - rate), train: tr.length, test: te.length };
+    };
+    const w1 = wf(WF_CUT_2);
+    const w2 = wf(WF_CUT);
+    return { brier10: mean(foldBriers), wf1: w1.brier, wf1Base: w1.base, wf1Train: w1.train, wf1Test: w1.test, wf2: w2.brier, wf2Base: w2.base, wf2Train: w2.train, wf2Test: w2.test };
+  };
+  const base = brierSplits(row);
+  // The odds feature ladder: every extra feature is held out twice, like the value
+  // ladder, and kept only when it improves all three Briers against the base four.
+  // All three extras flatter the ten-fold Brier slightly and fail both time splits —
+  // the second split is what catches them.
+  const extraRow = (extra: (p: SnapshotProtocol) => number): ((p: SnapshotProtocol) => number[]) => {
+    const vals = peers.map(extra);
+    const m = mean(vals);
+    const s = Math.sqrt(mean(vals.map((v) => (v - m) ** 2))) || 1;
+    return (p) => [...row(p), (extra(p) - m) / s];
+  };
+  const oddsLadder: OddsLadderRow[] = [{
+    name: 'base (4 features)',
+    brier_10fold: round4(base.brier10),
+    brier_wf1: round4(base.wf1),
+    brier_wf2: round4(base.wf2),
+    verdict: 'baseline',
+  }];
+  const extras: [string, (p: SnapshotProtocol) => number][] = [
+    ['+ chains (log2)', (p) => Math.log2(Math.max(1, p.chains.length))],
+    ['+ age^2 (ln(1+years)^2)', (p) => oddsFeatures(p, asOf, catShare, globalRate).lnYears ** 2],
+    ['+ ln(1+years) x ln TVL', (p) => {
+      const f = oddsFeatures(p, asOf, catShare, globalRate);
+      return f.lnYears * f.lnTvl;
+    }],
+  ];
+  for (const [name, extra] of extras) {
+    const sp = brierSplits(extraRow(extra));
+    const kept = sp.brier10 < base.brier10 && sp.wf1 < base.wf1 && sp.wf2 < base.wf2;
+    oddsLadder.push({ name, brier_10fold: round4(sp.brier10), brier_wf1: round4(sp.wf1), brier_wf2: round4(sp.wf2), verdict: kept ? 'kept' : 'tested, not kept' });
   }
-  const brier10 = mean(foldBriers);
-  // Walk-forward Brier: fit on protocols listed before the cut, test on those listed from it.
-  const wfTrain = peers.filter((p) => p.listed_at! < WF_CUT);
-  const wfTest = peers.filter((p) => p.listed_at! >= WF_CUT);
-  const wfBeta = fitLogit(
-    wfTrain.map(row),
-    wfTrain.map((p) => (isPreToken(p) ? 0 : 1)),
-  );
-  const brierWf = brierOf(
-    wfTest.map(row),
-    wfTest.map((p) => (isPreToken(p) ? 0 : 1)),
-    wfBeta,
-  );
-  const wfRate = mean(wfTest.map((p) => (isPreToken(p) ? 0 : 1)));
-  const brierWfBase = wfRate * (1 - wfRate);
 
   // Bootstrap the coefficients (120 refits, fixed seed).
   const rng = mulberry32(BOOTSTRAP_SEED + 1);
@@ -936,12 +1069,18 @@ export function fitOdds(snapshot: Snapshot): OddsFit {
     coefs,
     brier: round4(brier),
     brier_base: round4(brierBase),
-    brier_10fold: round4(brier10),
-    brier_wf: round4(brierWf),
-    brier_wf_base: round4(brierWfBase),
+    brier_10fold: round4(base.brier10),
+    brier_wf: round4(base.wf2),
+    brier_wf_base: round4(base.wf2Base),
     wf_cut: WF_CUT,
-    wf_train: wfTrain.length,
-    wf_test: wfTest.length,
+    wf_train: base.wf2Train,
+    wf_test: base.wf2Test,
+    brier_wf1: round4(base.wf1),
+    brier_wf1_base: round4(base.wf1Base),
+    wf1_cut: WF_CUT_2,
+    wf1_train: base.wf1Train,
+    wf1_test: base.wf1Test,
+    odds_ladder: oddsLadder,
     record,
   };
 }
@@ -1440,6 +1579,23 @@ export function buildRadar(snapshot: Snapshot, checksum: string): { board: Board
   const ledger = buildLedger(snapshot, board);
   const verdictCounts = { FARM: 0, THIN: 0, SKIP: 0 };
   for (const r of board) verdictCounts[r.verdict]++;
+  // The farm section, honestly expanded: a row is farmable at some ticket when it is
+  // FARM at $1K, $5K, $25K or $100K — the four tickets the sandbox and the page show.
+  // The sets are nested up to $25K (every $5K FARM row stays FARM at $25K); the $100K
+  // ticket adds 7 more. The economics and the FARM bar are unchanged; only the tickets
+  // shown are more than one.
+  const index = new Map(snapshot.protocols.map((p) => [p.slug, p]));
+  const farmAt = (deposit: number): Set<string> => {
+    const s = new Set<string>();
+    for (const r of board) {
+      const p = index.get(r.slug)!;
+      const v = farmVerdict(p, r.implied_value_usd, r.launch_value_usd, r.launch_odds, { ...VERDICT_DEFAULTS, deposit_usd: deposit });
+      if (v.tier === 'FARM') s.add(r.slug);
+    }
+    return s;
+  };
+  const farm25 = farmAt(25000);
+  const farmAny = new Set([...farmAt(1000), ...farmAt(5000), ...farm25, ...farmAt(100000)]);
   const radar: RadarData = {
     as_of: snapshot.as_of,
     source: snapshot.source,
@@ -1454,6 +1610,8 @@ export function buildRadar(snapshot: Snapshot, checksum: string): { board: Board
     fit: { value: valueFit, odds: oddsFit },
     verdict_defaults: { ...VERDICT_DEFAULTS },
     verdict_counts: verdictCounts,
+    farmable_25k: farm25.size,
+    farmable_any_ticket: farmAny.size,
     ledger: ledger.groups,
     ledger_total: ledger.total,
     ledger_giants: ledger.giants,

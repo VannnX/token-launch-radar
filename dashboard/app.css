@@ -144,7 +144,12 @@ footer{margin-top:26px;padding-top:16px;border-top:1px solid var(--line);color:v
   .count{margin-left:0}
 }
 
-/* radar-4 additions: check strip, farm sandbox, verdict pills, ledger, bench tags */
+/* radar-5 additions: ledger strip on the cover, check strip, farm sandbox, verdict pills, ledger, bench tags */
+.ledger-strip{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px;margin-top:16px;box-shadow:var(--shadow)}
+.ledger-strip .ledger-bar{height:10px;margin:2px 0 8px}
+.ledger-strip p{margin:0;font-size:13px;color:var(--muted);line-height:1.55}
+.ledger-strip p + p{margin-top:6px}
+.ledger-strip p b{color:var(--text)}
 .checkstrip{background:#0f2e1f;border:1px solid #1f5c3a;border-radius:var(--radius);padding:11px 16px;
   margin-top:16px;font-size:13px;color:#b8e6cc;line-height:1.55}
 .checkstrip b{color:var(--accent)}
