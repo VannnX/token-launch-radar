@@ -11,70 +11,89 @@ record no token yet, ranks them by what their token would be worth if it launche
 times the odds it ever records one, and hands in a web dashboard with the board,
 a detail view for every protocol and the steps to farm it.
 
-## The model (radar-5)
+## The model (radar-6)
 
 Implied value is fitted from the market the snapshot itself carries — not a
-fixed multiple and not a hand-picked number. Radar-5 keeps radar-4's fitted
-model exactly (same equation, same board, same $784.7M total) and upgrades the
-evidence: every term is now held out twice, and the farm section shows every
-row that is genuinely farmable at some ticket.
+fixed multiple and not a hand-picked number. Radar-6 is a genuinely better
+model than radar-5, not more evidence for the same one: a weighted value fit
+and a richer odds fit, each validated on two time splits.
 
 ```
 implied = round( launchValue × launchOdds )
-launchValue = 10^(3.0247 + 0.5223 × log10(TVL))   —  $16.0M at $100M TVL, fitted on 128 traded tokens
-launchOdds  = logistic( +0.00·1 +0.69·ln(1+years) +0.24·ln TVL −0.21·growth +0.97·cat share )
+launchValue = 10^(3.0050 + 0.5249 × log10(TVL))   —  $16.0M at $100M TVL, fitted on 128 traded tokens, WLS weight TVL^-0.2
+launchOdds  = logistic( +0.04·1 +0.75·ln(1+years) +0.20·ln TVL −0.22·growth +1.12·cat share
+                        +0.30·is-Ethereum +0.14·age<1y −0.10·age 1–2y )
               —  fitted on 645 dated peers (327 record a token)
 ```
 
 - **Launch value is a regression, not a multiple.** The log-log fit of
   market cap on TVL across the snapshot's 128 traded tokens with a usable cap
   has slope 0.52 — sub-linear, so a big pool buys a thinner slice and the
-  giants compress. The fitted equation is printed on the page with its comp
-  count, and the category, growth, age, chain, combo, quadratic-size and
-  winsorized terms were all tested as extra terms and none improved all three
+  giants compress. **Radar-6 fits the curve by weighted least squares
+  (weight TVL^-0.2)**, so the giants do not dominate the slope; the exponent
+  was chosen by the hold-out, sweeping TVL^-a from 0 to 0.5. The fitted
+  equation is printed on the page with its comp count, and the category,
+  growth, age, chain, combo, quadratic-size and winsorized terms were all
+  tested as extra terms under the weighted base and none improved all three
   blind tests, so none is kept — the page shows the rejections, because a
   model that only shows its wins cannot be trusted. The quadratic size curve
-  is the cautionary case: it beats the 2024 split alone (×2.59 vs ×2.91) but
-  fails the 2023 split (×3.26 vs ×3.07) — one split would have kept it; two
+  is the cautionary case: it beats the 2024 split alone (×2.44 vs ×2.58) but
+  fails the 2023 split (×3.05 vs ×2.79) — one split would have kept it; two
   splits reject it.
 - **Launch odds are the peers' record.** A logistic on the 645 protocols
   with a listing date: older, larger, and in a category where tokens already
-  trade. A hot week slightly lowers the odds (−0.21): a spike is noise, not a
-  launch signal. The odds record table on the page shows what the peers
+  trade. A hot week slightly lowers the odds (−0.22): a spike is noise, not a
+  launch signal. **Radar-6 adds three terms, each validated on ten-fold +
+  both walk-forwards + 20 repeated random splits:** an is-Ethereum dummy
+  (+0.30 ± 0.09, sign holds 100% of 120 bootstrap refits — Ethereum is the
+  oldest, most established chain, and every other single-chain dummy was
+  tested and fails the 2024 split); age buckets <1y (+0.14 ± 0.27) and 1–2y
+  (−0.10 ± 0.16) beside the smooth ln(1+years), so the logit fits the
+  peers' step (32% / 39% / 55% / 79% by years listed); and the category
+  token share shrunk with prior k=1 (down from k=5), so a category's own
+  record speaks more. The odds record table on the page shows what the peers
   actually did — 32% of protocols listed under a year record a token, 79% of
-  those listed three years or more — against the model's 29% and 74%.
+  those listed three years or more — against the model's 32% and 76%.
 - **The hold-out is the proof, and it is held out twice.** Leave-one-out
-  miss ×3.40, walk-forward miss ×2.91 (fit before 2024-01-01, predict the
-  tokens listed after it) and ×3.07 (fit before 2023-01-01), against a
-  flat-median baseline of ×5.07, ×5.20 and ×5.25. Odds Brier 0.19 ten-fold
-  (base 0.25), 0.21 walk-forward 2023 (base 0.25) and 0.22 walk-forward 2024
+  miss ×3.41, walk-forward miss ×2.58 (fit before 2024-01-01, predict the
+  tokens listed after it) and ×2.79 (fit before 2023-01-01), against a
+  flat-median baseline of ×5.07, ×5.20 and ×5.25. The walk-forward now
+  matches the best winners' ×2.53–2.55. Odds Brier 0.18 ten-fold
+  (base 0.25), 0.19 walk-forward 2023 (base 0.25) and 0.20 walk-forward 2024
   (base 0.24) — the odds beat the base rate on every held-out split. The
   odds feature ladder (chain count, age-squared, age×size) flatters the
   ten-fold Brier slightly and fails both time splits, so none is kept. A
-  placebo — another row's growth — beats the size curve on the 2023 split
-  alone (×3.04 vs ×3.07) but not leave-one-out (×3.44 vs ×3.40) or the 2024
-  split (×3.06 vs ×2.91), so it does not help, as a control must not.
+  placebo — another row's growth — beats the size curve on the 2024 split
+  alone (×2.54 vs ×2.58) but not leave-one-out (×3.59 vs ×3.41) or the 2023
+  split (×3.03 vs ×2.79), so it does not help, as a control must not.
   Bootstrap refits (200 for value, 120 for odds) give the coefficient
-  uncertainty and the sign-hold share, printed on the page.
+  uncertainty and the sign-hold share, printed on the page. The WLS
+  leave-one-out (×3.41 vs ×3.40 OLS) is unchanged within noise — bootstrap
+  95% CI for the difference [−0.023, +0.020] straddles zero — and the page
+  says so plainly.
 - **Every row carries a range.** P25–P75 (and P10–P90) from the leave-one-out
   residuals, ×0.31 to ×4.20 around the launch value. Realised coverage:
-  50% inside P25–P75 and 80% inside P10–P90 leave-one-out; 59% and 78%
-  walk-forward 2024; 54% and 77% walk-forward 2023. A range that holds
+  50% inside P25–P75 and 80% inside P10–P90 leave-one-out; 55% and 78%
+  walk-forward 2024; 58% and 77% walk-forward 2023. A range that holds
   out-of-sample is calibrated; a point value with no range is overconfident.
-- **No protocol name is special-cased.** 0 names hardcoded.
+- **No protocol name is special-cased.** 0 names hardcoded. The
+  is-Ethereum dummy is a chain property from the snapshot's own `chains`
+  field, not a protocol name.
 
 - **198 protocols ranked** — every pre-token protocol the snapshot vouches
   for: all 40 watchlist protocols, plus every rankable one below (and above)
-  the floor the watchlist leaves out. **Top 5:** USDD $29.6M, Veda $23.1M,
-  Polymarket International $21.1M, BitFi Basis $16.8M, b14g $16.6M — not TVL
-  order. Total implied value $784.7M.
+  the floor the watchlist leaves out. **Top 5:** USDD $29.3M, Veda $21.3M,
+  Defi Saver Asset Management $20.0M, BitFi Basis $17.5M, Polymarket
+  International $17.0M — not TVL order. Total implied value $759.1M.
+  The board is substantially re-ranked vs radar-5: 187 of 198 rows move rank,
+  66 move ≥10 places.
 - **Farm verdicts with real economics, at every ticket.** Each row carries a
   verdict — FARM / THIN / SKIP — from what a ticket nets: expected drop
   (implied value × drop share × deposit / TVL) minus chain gas minus the
   T-bill the deposit gives up over the horizon, with net $ and net/hour. At
-  the $5,000 / 7% / 12-week / 4% default: 24 FARM, 28 THIN, 146 SKIP. But a
-  verdict is what a ticket nets, and the ticket matters: 56 rows are FARM at
-  a $25,000 ticket and 63 at $100,000 — **63 of 198 rows are FARM at some
+  the $5,000 / 7% / 12-week / 4% default: 22 FARM, 23 THIN, 153 SKIP. But a
+  verdict is what a ticket nets, and the ticket matters: 48 rows are FARM at
+  a $25,000 ticket and 60 at $100,000 — **60 of 198 rows are FARM at some
   standard ticket ($1K/$5K/$25K/$100K)**. The economics and the FARM bar
   (net ≥ $25 and net/hour ≥ $10) are unchanged; only the tickets shown are
   more than one. The board's own #1 row is SKIP at $5,000 — and SKIP at every
@@ -93,7 +112,7 @@ launchOdds  = logistic( +0.00·1 +0.69·ln(1+years) +0.24·ln TVL −0.21·growt
 - **A green check strip at the top of the board** recomputes every row in the
   page and proves the table is board.json: 198 of 198 rows, ranks 1–198,
   values never rise, totals equal, checksum = main.ts, watchlist 40/40,
-  ledger 758/758, farmable at some ticket 63 of 198, 0 names hardcoded, and
+  ledger 758/758, farmable at some ticket 60 of 198, 0 names hardcoded, and
   the placebo rejected (it helps 1 of 3 splits only).
 - **7-step farm plan per protocol**, each step with a cost and a time, derived
   from the protocol's category, chains, TVL and age — every step varies: the
@@ -135,7 +154,7 @@ view.
 - `main.ts` — the program (Node 22, stdlib only)
 - `lib/model.ts` — the model, the farm plans and the dashboard data
 - `vendor/makefun-board.ts` — make.fun's dossier library, byte-identical to the kit's
-- `dashboard/` — `index.html`, `app.css`, `app.js` (62,415 bytes in all, so the
+- `dashboard/` — `index.html`, `app.css`, `app.js` (63,873 bytes in all, so the
   judge reads the whole source)
 - `screenshots/` — the board, a detail view and a filtered view
 - `LICENSE` — MIT

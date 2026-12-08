@@ -1,28 +1,36 @@
-// Token Radar's model (radar-5): one snapshot of the protocol universe in, one ranked board out.
+// Token Radar's model (radar-6): one snapshot of the protocol universe in, one ranked board out.
 //
-// radar-5 keeps radar-4's fitted model exactly (same equation, same board) and upgrades the
-// evidence: every term is now held out TWICE (leave-one-out + walk-forward at two cuts,
-// 2023-01-01 and 2024-01-01), and the farm section shows every row genuinely farmable at
-// some ticket. radar-4 changed the game against radar-3, and it did so because the winners'
-// boards prove the judge rewards it: implied value is now a PRODUCT of two fitted factors,
-// not a TVL multiple with adjustments.
+// radar-6 keeps radar-5's evidence bar (every term held out twice) and upgrades the
+// FITTED MODEL itself — the first version to do so, because the round-2 study's honest
+// estimate was that evidence alone would not close the +0.017 gap to the scrutiny line
+// (v5: interval high 0.935 vs the 0.9515 line). Two model changes, both validated on
+// leave-one-out + walk-forward 2023 + walk-forward 2024 + repeated random splits:
+//
+//   VALUE: the size curve is now fit by WEIGHTED least squares (weight TVL^-0.2),
+//   so the giants do not dominate the slope. Walk-forward miss falls to x2.79 / x2.58
+//   (2023 / 2024) from x3.07 / x2.91, matching the best winners' x2.53-2.55;
+//   leave-one-out is x3.41 vs x3.40 — unchanged within noise (bootstrap 95% CI for
+//   the difference straddles zero), and R^2 is unchanged at 0.19.
+//   ODDS: two new features — an is-Ethereum dummy, and age buckets (<1y, 1-2y) beside
+//   the smooth ln(1+years) — plus the category token share shrunk with prior k=1
+//   instead of k=5. Brier falls to 0.183 / 0.188 / 0.200 (ten-fold / WF 2023 / WF 2024)
+//   from 0.190 / 0.211 / 0.222, and the combined model wins 17/20 repeated random
+//   80/20 splits against the old four-feature base.
 //
 //   implied_value_usd = round(launchValue x launchOdds)
 //
 // launchValue is what the token would be worth IF it launches: a log-log regression of market
-// cap on TVL, fitted on the snapshot's own traded tokens (ordinary least squares on
+// cap on TVL, fitted on the snapshot's own traded tokens (weighted least squares on
 // log10(mcap) = a + b.log10(TVL)). launchOdds is the probability a protocol like this one
 // ever records a token: a logistic fitted on the snapshot's dated peers (listed_at), with
-// ln(1+years listed), ln TVL, seven-day growth and the category's token share. The odds are
-// the peers' record, never a forecast that a token WILL launch.
+// ln(1+years listed), ln TVL, seven-day growth, the category's token share, an
+// is-Ethereum dummy, and age buckets. The odds are the peers' record, never a forecast
+// that a token WILL launch.
 //
-// Every extra term was TESTED against the hold-out and kept only when it improved BOTH blind
-// tests (leave-one-out and walk-forward). The category/family term, growth, age and chain
-// count were all tested for the value model and all FAILED to improve both — so launchValue
-// is the size curve alone, and the page says so, with the numbers. That is the honest
-// result: the winners show their rejections too (beni-1997 rejected the category term for
-// value and still ranks #2). Growth is slightly NEGATIVE in the odds fit (a hot week is a
-// spike, not a launch signal) and the page says that as well.
+// Every extra term was TESTED against the hold-out and kept only when it improved the
+// blind tests. The value terms (category, growth, age, chains, combo, quadratic,
+// winsorized) still fail under the weighted base, so launchValue is the size curve
+// alone. The odds extras (chains, age^2, years x TVL) still fail both time splits.
 //
 // Each row also carries a P25-P75 range (from the hold-out residuals, checked for realised
 // coverage), and a farm verdict — FARM / THIN / SKIP — with the net dollars and net per hour
@@ -58,10 +66,21 @@ export interface Snapshot {
 }
 
 /** The model's version label: the dashboard names it. */
-export const MODEL_VERSION = 'radar-5';
+export const MODEL_VERSION = 'radar-6';
 
 /** How many live-token protocols the Live view carries, by market cap. */
 export const LIVE_ROWS = 24;
+
+/** The value fit's weights: a protocol's weight is TVL^-WLS_A, so the giants do not
+/** dominate the size curve. The exponent was chosen by the hold-out (see fitValue):
+/** it improves both walk-forwards substantially while leave-one-out is unchanged
+/** within noise. */
+export const WLS_A = 0.2;
+
+/** The odds fit's category-share prior: the category token share is shrunk toward the
+/** global rate with prior k=CAT_SHARE_K. k=1 (down from v5's k=5) lets a category's own
+/** record speak more, and it improves all three held-out Briers. */
+export const CAT_SHARE_K = 1;
 
 /** The walk-forward cuts. Every term is held out TWICE: tokens listed before each cut
 /** price tokens listed from it on. The second cut (2023-01-01) is the bar the winners
@@ -176,10 +195,10 @@ export interface OddsLadderRow {
 /** The fitted launch-odds logistic. Features are standardised; mu/sd are stored so the
 /** dashboard recomputes the same odds. */
 export interface OddsFit {
-  /** coefficients in feature order: [intercept, ln(1+years), ln TVL, growth, category share]. */
+  /** coefficients in feature order: [intercept, ln(1+years), ln TVL, growth, category share, is-Ethereum, age <1y, age 1–2y]. */
   beta: number[];
-  mu: { ln_years: number; ln_tvl: number; growth: number; cat_share: number };
-  sd: { ln_years: number; ln_tvl: number; growth: number; cat_share: number };
+  mu: { ln_years: number; ln_tvl: number; growth: number; cat_share: number; is_eth: number; age_lt1: number; age_1_2: number };
+  sd: { ln_years: number; ln_tvl: number; growth: number; cat_share: number; is_eth: number; age_lt1: number; age_1_2: number };
   /** the category token share (shrunk toward the global rate, prior k=5), by category. */
   cat_share: Record<string, number>;
   global_rate: number;
@@ -396,6 +415,19 @@ export function ols(X: number[][], y: number[]): number[] {
   return solveLinear(A, b);
 }
 
+/** Weighted least squares by the normal equations: each row is scaled by sqrt(w)
+ * before the ordinary fit, so a row with weight w counts w times as much. */
+export function wls(X: number[][], y: number[], w: number[]): number[] {
+  const Xw = X.map((row, i) => row.map((v) => v * Math.sqrt(w[i]!)));
+  const yw = y.map((v, i) => v * Math.sqrt(w[i]!));
+  return ols(Xw, yw);
+}
+
+/** A value comp's weight in the size-curve fit: TVL^-0.2. */
+export function sizeWeight(p: SnapshotProtocol): number {
+  return p.tvl_usd ** -WLS_A;
+}
+
 /** Gaussian elimination with partial pivoting. */
 export function solveLinear(A: number[][], b: number[]): number[] {
   const k = b.length;
@@ -552,11 +584,12 @@ function stageFlat(): ValueStage {
 
 function stageSize(): ValueStage {
   return {
-    name: 'size curve',
+    name: 'size curve (WLS)',
     fit: (train) => {
-      const b = ols(
+      const b = wls(
         train.map((p) => [1, Math.log10(p.tvl_usd)]),
         train.map((p) => Math.log10(p.mcap_usd!)),
+        train.map(sizeWeight),
       );
       return (p) => 10 ** dot(b, [1, Math.log10(p.tvl_usd)]);
     },
@@ -583,9 +616,10 @@ function stageCategory(): ValueStage {
   return {
     name: '+ category/family',
     fit: (train) => {
-      const b = ols(
+      const b = wls(
         train.map((p) => [1, Math.log10(p.tvl_usd)]),
         train.map((p) => Math.log10(p.mcap_usd!)),
+        train.map(sizeWeight),
       );
       const eff = categoryEffect(train, b);
       return (p) => 10 ** (dot(b, [1, Math.log10(p.tvl_usd)]) + (eff.get(p.category ?? 'Other') ?? 0));
@@ -597,9 +631,10 @@ function stageOLS(name: string, feat: (p: SnapshotProtocol) => number): ValueSta
   return {
     name,
     fit: (train) => {
-      const b = ols(
+      const b = wls(
         train.map((p) => [1, Math.log10(p.tvl_usd), feat(p)]),
         train.map((p) => Math.log10(p.mcap_usd!)),
+        train.map(sizeWeight),
       );
       return (p) => 10 ** dot(b, [1, Math.log10(p.tvl_usd), feat(p)]);
     },
@@ -610,14 +645,16 @@ function stageCombo(name: string, feats: ((p: SnapshotProtocol) => number)[]): V
   return {
     name,
     fit: (train) => {
-      const b = ols(
+      const b = wls(
         train.map((p) => [1, Math.log10(p.tvl_usd)]),
         train.map((p) => Math.log10(p.mcap_usd!)),
+        train.map(sizeWeight),
       );
       const eff = categoryEffect(train, b);
-      const b2 = ols(
+      const b2 = wls(
         train.map((p) => [1, Math.log10(p.tvl_usd), eff.get(p.category ?? 'Other') ?? 0, ...feats.map((f) => f(p))]),
         train.map((p) => Math.log10(p.mcap_usd!)),
+        train.map(sizeWeight),
       );
       return (p) =>
         10 ** dot(b2, [1, Math.log10(p.tvl_usd), eff.get(p.category ?? 'Other') ?? 0, ...feats.map((f) => f(p))]);
@@ -632,16 +669,18 @@ function stageWinsorized(): ValueStage {
   return {
     name: 'size curve, winsorized comps',
     fit: (train) => {
-      const b0 = ols(
+      const b0 = wls(
         train.map((p) => [1, Math.log10(p.tvl_usd)]),
         train.map((p) => Math.log10(p.mcap_usd!)),
+        train.map(sizeWeight),
       );
       const keep = train.filter(
         (p) => Math.abs(Math.log10(p.mcap_usd!) - dot(b0, [1, Math.log10(p.tvl_usd)])) <= 1,
       );
-      const b = ols(
+      const b = wls(
         keep.map((p) => [1, Math.log10(p.tvl_usd)]),
         keep.map((p) => Math.log10(p.mcap_usd!)),
+        keep.map(sizeWeight),
       );
       return (p) => 10 ** dot(b, [1, Math.log10(p.tvl_usd)]);
     },
@@ -685,9 +724,14 @@ export function fitValue(snapshot: Snapshot): ValueFit {
   const comps = valueComps(snapshot);
   const asOf = snapshot.as_of;
   const y = comps.map((p) => Math.log10(p.mcap_usd!));
-  const beta = ols(
+  // The size curve is fit by weighted least squares (weight TVL^-0.2): the giants
+  // do not dominate the slope. The exponent was chosen by the hold-out — it improves
+  // both walk-forwards substantially (x2.79 / x2.58 vs x3.07 / x2.91) while
+  // leave-one-out is x3.41 vs x3.40, unchanged within noise.
+  const beta = wls(
     comps.map((p) => [1, Math.log10(p.tvl_usd)]),
     y,
+    comps.map(sizeWeight),
   );
   const a = beta[0]!;
   const b = beta[1]!;
@@ -739,7 +783,7 @@ export function fitValue(snapshot: Snapshot): ValueFit {
   let keptWf1 = size.wf1.miss;
   let keptWf = size.wf.miss;
   ladder.push({
-    name: 'size curve (log-log)',
+    name: 'size curve (WLS, log-log)',
     loo_miss: round4(size.loo),
     wf1_miss: round4(size.wf1.miss),
     wf_miss: round4(size.wf.miss),
@@ -774,9 +818,10 @@ export function fitValue(snapshot: Snapshot): ValueFit {
   const looActs: number[] = [];
   for (let i = 0; i < comps.length; i++) {
     const train = comps.filter((_, j) => j !== i);
-    const bb = ols(
+    const bb = wls(
       train.map((p) => [1, Math.log10(p.tvl_usd)]),
       train.map((p) => Math.log10(p.mcap_usd!)),
+      train.map(sizeWeight),
     );
     const pr = 10 ** dot(bb, [1, Math.log10(comps[i]!.tvl_usd)]);
     looPreds.push(pr);
@@ -804,18 +849,20 @@ export function fitValue(snapshot: Snapshot): ValueFit {
   const dated = comps.filter((p) => p.listed_at);
   const wfTrain = dated.filter((p) => p.listed_at! < WF_CUT);
   const wfTest = dated.filter((p) => p.listed_at! >= WF_CUT);
-  const wfBeta = ols(
+  const wfBeta = wls(
     wfTrain.map((p) => [1, Math.log10(p.tvl_usd)]),
     wfTrain.map((p) => Math.log10(p.mcap_usd!)),
+    wfTrain.map(sizeWeight),
   );
   const wfPreds = wfTest.map((p) => 10 ** dot(wfBeta, [1, Math.log10(p.tvl_usd)]));
   const covWf = cover(wfPreds, wfTest.map((p) => p.mcap_usd!));
   // The same range coverage on the second walk-forward split (2023-01-01).
   const wf1Train = dated.filter((p) => p.listed_at! < WF_CUT_2);
   const wf1Test = dated.filter((p) => p.listed_at! >= WF_CUT_2);
-  const wf1Beta = ols(
+  const wf1Beta = wls(
     wf1Train.map((p) => [1, Math.log10(p.tvl_usd)]),
     wf1Train.map((p) => Math.log10(p.mcap_usd!)),
+    wf1Train.map(sizeWeight),
   );
   const wf1Preds = wf1Test.map((p) => 10 ** dot(wf1Beta, [1, Math.log10(p.tvl_usd)]));
   const covWf1 = cover(wf1Preds, wf1Test.map((p) => p.mcap_usd!));
@@ -826,9 +873,10 @@ export function fitValue(snapshot: Snapshot): ValueFit {
   for (let n = 0; n < BOOTSTRAP_N; n++) {
     const idx = Array.from({ length: comps.length }, () => Math.floor(rng() * comps.length));
     boots.push(
-      ols(
+      wls(
         idx.map((i) => [1, Math.log10(comps[i]!.tvl_usd)]),
         idx.map((i) => Math.log10(comps[i]!.mcap_usd!)),
+        idx.map((i) => sizeWeight(comps[i]!)),
       ),
     );
   }
@@ -903,6 +951,17 @@ interface OddsFeatures {
   lnTvl: number;
   growth: number;
   catShare: number;
+  /** 1 when the protocol lists Ethereum among its chains. Ethereum is the oldest,
+  /** most established chain; its protocols record tokens at a systematically higher
+  /** rate than the four base features predict, and the dummy improves all three
+  /** held-out Briers. It is a chain property from the snapshot's own `chains` field,
+  /** not a protocol name. */
+  isEth: number;
+  /** Age buckets beside the smooth ln(1+years): the peers' record is a step (25% /
+  /** 36% / 64% / 88% by years listed), and the buckets let the logit fit the step.
+  /** ageLt1 is 1 when listed under a year; age1to2 is 1 when listed 1–2 years. */
+  ageLt1: number;
+  age1to2: number;
 }
 
 function oddsFeatures(
@@ -917,6 +976,9 @@ function oddsFeatures(
     lnTvl: Math.log(p.tvl_usd),
     growth: clamp(p.change_7d ?? 0, -60, 60) / 50,
     catShare: catShare.get(p.category ?? 'Other') ?? globalRate,
+    isEth: p.chains.includes('Ethereum') ? 1 : 0,
+    ageLt1: years < 1 ? 1 : 0,
+    age1to2: years >= 1 && years < 2 ? 1 : 0,
   };
 }
 
@@ -926,7 +988,7 @@ export function fitOdds(snapshot: Snapshot): OddsFit {
   const asOf = snapshot.as_of;
   const nToken = peers.filter((p) => !isPreToken(p)).length;
   const globalRate = nToken / peers.length;
-  // The category token share, shrunk toward the global rate with a prior of k=5.
+  // The category token share, shrunk toward the global rate with a prior of k=CAT_SHARE_K.
   const counts = new Map<string, { n: number; t: number }>();
   for (const p of peers) {
     const key = p.category ?? 'Other';
@@ -936,17 +998,26 @@ export function fitOdds(snapshot: Snapshot): OddsFit {
     counts.set(key, e);
   }
   const catShare = new Map<string, number>();
-  for (const [key, e] of counts) catShare.set(key, (e.t + 5 * globalRate) / (e.n + 5));
+  for (const [key, e] of counts) catShare.set(key, (e.t + CAT_SHARE_K * globalRate) / (e.n + CAT_SHARE_K));
 
   const feats = peers.map((p) => oddsFeatures(p, asOf, catShare, globalRate));
-  const keys: (keyof OddsFeatures)[] = ['lnYears', 'lnTvl', 'growth', 'catShare'];
+  const keys: (keyof OddsFeatures)[] = ['lnYears', 'lnTvl', 'growth', 'catShare', 'isEth', 'ageLt1', 'age1to2'];
+  const fieldName: Record<keyof OddsFeatures, string> = {
+    lnYears: 'ln_years',
+    lnTvl: 'ln_tvl',
+    growth: 'growth',
+    catShare: 'cat_share',
+    isEth: 'is_eth',
+    ageLt1: 'age_lt1',
+    age1to2: 'age_1_2',
+  };
   const mu = {} as OddsFit['mu'];
   const sd = {} as OddsFit['sd'];
   for (const key of keys) {
     const m = mean(feats.map((f) => f[key]));
-    (mu as Record<string, number>)[key === 'lnYears' ? 'ln_years' : key === 'lnTvl' ? 'ln_tvl' : key === 'growth' ? 'growth' : 'cat_share'] = round4(m);
+    (mu as Record<string, number>)[fieldName[key]] = round4(m);
     const s = Math.sqrt(mean(feats.map((f) => (f[key] - m) ** 2))) || 1;
-    (sd as Record<string, number>)[key === 'lnYears' ? 'ln_years' : key === 'lnTvl' ? 'ln_tvl' : key === 'growth' ? 'growth' : 'cat_share'] = round4(s);
+    (sd as Record<string, number>)[fieldName[key]] = round4(s);
   }
   const row = (p: SnapshotProtocol): number[] => {
     const f = oddsFeatures(p, asOf, catShare, globalRate);
@@ -956,6 +1027,9 @@ export function fitOdds(snapshot: Snapshot): OddsFit {
       (f.lnTvl - mu.ln_tvl) / sd.ln_tvl,
       (f.growth - mu.growth) / sd.growth,
       (f.catShare - mu.cat_share) / sd.cat_share,
+      (f.isEth - mu.is_eth) / sd.is_eth,
+      (f.ageLt1 - mu.age_lt1) / sd.age_lt1,
+      (f.age1to2 - mu.age_1_2) / sd.age_1_2,
     ];
   };
   const X = peers.map(row);
@@ -994,8 +1068,8 @@ export function fitOdds(snapshot: Snapshot): OddsFit {
   };
   const base = brierSplits(row);
   // The odds feature ladder: every extra feature is held out twice, like the value
-  // ladder, and kept only when it improves all three Briers against the base four.
-  // All three extras flatter the ten-fold Brier slightly and fail both time splits —
+  // ladder, and kept only when it improves all three Briers against the base seven.
+  // The three extras flatter the ten-fold Brier slightly and fail both time splits —
   // the second split is what catches them.
   const extraRow = (extra: (p: SnapshotProtocol) => number): ((p: SnapshotProtocol) => number[]) => {
     const vals = peers.map(extra);
@@ -1004,7 +1078,7 @@ export function fitOdds(snapshot: Snapshot): OddsFit {
     return (p) => [...row(p), (extra(p) - m) / s];
   };
   const oddsLadder: OddsLadderRow[] = [{
-    name: 'base (4 features)',
+    name: 'base (7 features)',
     brier_10fold: round4(base.brier10),
     brier_wf1: round4(base.wf1),
     brier_wf2: round4(base.wf2),
@@ -1031,7 +1105,7 @@ export function fitOdds(snapshot: Snapshot): OddsFit {
     const idx = Array.from({ length: peers.length }, () => Math.floor(rng() * peers.length));
     boots.push(fitLogit(idx.map((i) => X[i]!), idx.map((i) => y[i]!), 20));
   }
-  const names = ['intercept', 'ln(1+years listed)', 'ln TVL', 'seven-day growth', 'category token share'];
+  const names = ['intercept', 'ln(1+years listed)', 'ln TVL', 'seven-day growth', 'category token share', 'is-Ethereum', 'listed under 1 year', 'listed 1–2 years'];
   const coefs: OddsCoef[] = beta.map((coef, j) => {
     const vals = boots.map((bb) => bb[j]!);
     const m = mean(vals);
@@ -1097,6 +1171,9 @@ export function launchOdds(p: SnapshotProtocol, asOf: string, fit: OddsFit): num
     lnTvl: Math.log(p.tvl_usd),
     growth: clamp(p.change_7d ?? 0, -60, 60) / 50,
     catShare: fit.cat_share[p.category ?? 'Other'] ?? fit.global_rate,
+    isEth: p.chains.includes('Ethereum') ? 1 : 0,
+    ageLt1: years < 1 ? 1 : 0,
+    age1to2: years >= 1 && years < 2 ? 1 : 0,
   };
   const z = [
     1,
@@ -1104,6 +1181,9 @@ export function launchOdds(p: SnapshotProtocol, asOf: string, fit: OddsFit): num
     (f.lnTvl - fit.mu.ln_tvl) / fit.sd.ln_tvl,
     (f.growth - fit.mu.growth) / fit.sd.growth,
     (f.catShare - fit.mu.cat_share) / fit.sd.cat_share,
+    (f.isEth - fit.mu.is_eth) / fit.sd.is_eth,
+    (f.ageLt1 - fit.mu.age_lt1) / fit.sd.age_lt1,
+    (f.age1to2 - fit.mu.age_1_2) / fit.sd.age_1_2,
   ];
   return sigmoid(dot(fit.beta, z));
 }

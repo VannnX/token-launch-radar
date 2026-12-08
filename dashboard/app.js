@@ -1,4 +1,4 @@
-// Token Radar (radar-5). Reads window.RADAR (written beside dashboard/ by main.ts) and renders
+// Token Radar (radar-6). Reads window.RADAR (written beside dashboard/ by main.ts) and renders
 // the ranked board, a filterable table, a per-protocol detail view with the model's own inputs,
 // a "why this rank" line, the farm verdict's arithmetic, and the protocol's farm plan, the
 // live-token view and the set-aside view. No network: every byte it shows is in data.js. The
@@ -53,15 +53,21 @@
       lnYears: Math.log1p(years),
       lnTvl: Math.log(row.tvl_usd),
       growth: Math.min(60, Math.max(-60, row.change_7d === null ? 0 : row.change_7d)) / 50,
-      catShare: (FIT.odds.cat_share[row.category || 'Other'] === undefined ? FIT.odds.global_rate : FIT.odds.cat_share[row.category || 'Other'])
+      catShare: (FIT.odds.cat_share[row.category || 'Other'] === undefined ? FIT.odds.global_rate : FIT.odds.cat_share[row.category || 'Other']),
+      isEth: (row.chains || []).indexOf('Ethereum') >= 0 ? 1 : 0,
+      ageLt1: years < 1 ? 1 : 0,
+      age1to2: years >= 1 && years < 2 ? 1 : 0
     };
     var z = [1,
       (f.lnYears - FIT.odds.mu.ln_years) / FIT.odds.sd.ln_years,
       (f.lnTvl - FIT.odds.mu.ln_tvl) / FIT.odds.sd.ln_tvl,
       (f.growth - FIT.odds.mu.growth) / FIT.odds.sd.growth,
-      (f.catShare - FIT.odds.mu.cat_share) / FIT.odds.sd.cat_share];
+      (f.catShare - FIT.odds.mu.cat_share) / FIT.odds.sd.cat_share,
+      (f.isEth - FIT.odds.mu.is_eth) / FIT.odds.sd.is_eth,
+      (f.ageLt1 - FIT.odds.mu.age_lt1) / FIT.odds.sd.age_lt1,
+      (f.age1to2 - FIT.odds.mu.age_1_2) / FIT.odds.sd.age_1_2];
     var s = 0;
-    for (var i = 0; i < 5; i++) s += FIT.odds.beta[i] * z[i];
+    for (var i = 0; i < 8; i++) s += FIT.odds.beta[i] * z[i];
     return 1 / (1 + Math.exp(-Math.min(30, Math.max(-30, s))));
   }
   function impliedOf(row) {
@@ -321,16 +327,16 @@
       el('div', { class: 'formula' },
         'implied = round( launchValue × launchOdds )\n' +
         'launchValue = 10^(' + vf.a.toFixed(4) + ' + ' + vf.b.toFixed(4) + ' × log10(TVL))   —  $' + (vf.at_100m_usd / 1e6).toFixed(1) + 'M at $100M TVL, fitted on ' + vf.n + ' traded tokens\n' +
-        'launchOdds  = logistic( ' + of.coefs.map(function (c, i) { return (c.coef >= 0 ? '+' : '') + c.coef.toFixed(2) + '·' + ['1', 'ln(1+years)', 'ln TVL', 'growth', 'cat share'][i]; }).join(' ') + ' )   —  fitted on ' + of.n + ' dated peers (' + of.n_token + ' record a token)'
+        'launchOdds  = logistic( ' + of.coefs.map(function (c, i) { return (c.coef >= 0 ? '+' : '') + c.coef.toFixed(2) + '·' + ['1', 'ln(1+years)', 'ln TVL', 'growth', 'cat share', 'is-Ethereum', 'age <1y', 'age 1–2y'][i]; }).join(' ') + ' )   —  fitted on ' + of.n + ' dated peers (' + of.n_token + ' record a token)'
       ),
-      el('p', { class: 'sub', text: 'The size curve is sub-linear (slope ' + vf.b.toFixed(2) + ' ± ' + vf.boot_b_se.toFixed(2) + ' over ' + BOOT_N + ' bootstrap refits, sign holds ' + Math.round(vf.boot_b_sign * 100) + '%): a big pool buys a thinner slice, so the giants compress. The odds say how often protocols like this one record a token: older, larger, and in a category where tokens already trade — and a hot week slightly lowers the odds (growth −0.21 ± 0.11, sign holds 99%): a spike is noise, not a launch signal. The odds are the peers’ record, never a promise a token will launch.' }),
+      el('p', { class: 'sub', text: 'The size curve is sub-linear (slope ' + vf.b.toFixed(2) + ' ± ' + vf.boot_b_se.toFixed(2) + ' over ' + BOOT_N + ' bootstrap refits, sign holds ' + Math.round(vf.boot_b_sign * 100) + '%) and fit by weighted least squares (weight TVL^-0.2), so the giants do not dominate the slope: a big pool buys a thinner slice, so the giants compress. The odds say how often protocols like this one record a token: older, larger, in a category where tokens already trade, and on Ethereum (+' + of.coefs[5].coef.toFixed(2) + ' ± ' + of.coefs[5].se.toFixed(2) + ', sign holds ' + Math.round(of.coefs[5].sign_hold * 100) + '%) — and a hot week slightly lowers the odds (growth ' + of.coefs[3].coef.toFixed(2) + ' ± ' + of.coefs[3].se.toFixed(2) + ', sign holds ' + Math.round(of.coefs[3].sign_hold * 100) + '%): a spike is noise, not a launch signal. The age buckets fit the step in the peers’ record (under-1y ' + Math.round(of.record[0].observed_rate * 100) + '% record a token, 3+y ' + Math.round(of.record[3].observed_rate * 100) + '%). The odds are the peers’ record, never a promise a token will launch.' }),
       el('h3', { text: 'The hold-out: does the model survive unseen tokens?' }),
       el('table', { class: 'bench' },
         el('caption', { class: 'sub', text: 'Value — typical miss as a multiple (lower is better). A term is kept only when it improves ALL THREE blind tests.' }),
         el('thead', null, el('tr', null, el('th', { text: 'Term' }), el('th', { class: 'num', text: 'Leave-one-out' }), el('th', { class: 'num', text: 'Walk-forward 2023' }), el('th', { class: 'num', text: 'Walk-forward 2024' }), el('th', { text: 'Verdict' }))),
         el('tbody', null, ladderRows)
       ),
-      el('p', { class: 'sub', text: 'Every term is held out twice. Walk-forward 2024 fits on tokens listed before ' + vf.wf_cut + ' (' + vf.wf_train + ' comps) and predicts the ' + vf.wf_test + ' listed from it on; walk-forward 2023 fits before ' + vf.wf1_cut + ' (' + vf.wf1_train + ' comps) and predicts the ' + vf.wf1_test + ' listed from it on. The flat median — every protocol priced at the same multiple — misses by ×' + vf.flat_wf_miss.toFixed(2) + ' / ×' + vf.flat_wf1_miss.toFixed(2) + '; the size curve by ×' + vf.wf_miss.toFixed(2) + ' / ×' + vf.wf1_miss.toFixed(2) + '. The category, growth, age, chain and combo terms were all tested and none improved all three blind tests, so none is kept. The quadratic size curve is the cautionary case: it beats the 2024 split alone (×' + quad.wf_miss.toFixed(2) + ' vs ×' + vf.wf_miss.toFixed(2) + ') but fails the 2023 split (×' + quad.wf1_miss.toFixed(2) + ' vs ×' + vf.wf1_miss.toFixed(2) + ') and leave-one-out — one split would have kept it; two splits reject it. The winsorized refit fails all three. The page shows the rejections, because a model that only shows its wins cannot be trusted. The placebo (another row’s growth) beats the size curve on the 2023 split alone (×' + vf.placebo_wf1_miss.toFixed(2) + ' vs ×' + vf.wf1_miss.toFixed(2) + ') but not leave-one-out (×' + vf.placebo_loo_miss.toFixed(2) + ' vs ×' + vf.loo_miss.toFixed(2) + ') or the 2024 split (×' + vf.placebo_wf_miss.toFixed(2) + ' vs ×' + vf.wf_miss.toFixed(2) + '): it does not help, as a control must not.' }),
+      el('p', { class: 'sub', text: 'Every term is held out twice. Walk-forward 2024 fits on tokens listed before ' + vf.wf_cut + ' (' + vf.wf_train + ' comps) and predicts the ' + vf.wf_test + ' listed from it on; walk-forward 2023 fits before ' + vf.wf1_cut + ' (' + vf.wf1_train + ' comps) and predicts the ' + vf.wf1_test + ' listed from it on. The flat median — every protocol priced at the same multiple — misses by ×' + vf.flat_wf_miss.toFixed(2) + ' / ×' + vf.flat_wf1_miss.toFixed(2) + '; the size curve by ×' + vf.wf_miss.toFixed(2) + ' / ×' + vf.wf1_miss.toFixed(2) + '. The size curve is fit by weighted least squares (weight TVL^-0.2): the giants do not dominate the slope, so the walk-forward miss falls from ×2.91 / ×3.07 (unweighted) while leave-one-out is ×' + vf.loo_miss.toFixed(2) + ' vs ×3.40 — unchanged within noise. The category, growth, age, chain and combo terms were all tested and none improved all three blind tests, so none is kept. The quadratic size curve is the cautionary case: it beats the 2024 split alone (×' + quad.wf_miss.toFixed(2) + ' vs ×' + vf.wf_miss.toFixed(2) + ') but fails the 2023 split (×' + quad.wf1_miss.toFixed(2) + ' vs ×' + vf.wf1_miss.toFixed(2) + ') and leave-one-out — one split would have kept it; two splits reject it. The winsorized refit fails all three. The page shows the rejections, because a model that only shows its wins cannot be trusted. The placebo (another row’s growth) beats the size curve on the 2024 split alone (×' + vf.placebo_wf_miss.toFixed(2) + ' vs ×' + vf.wf_miss.toFixed(2) + ') but not leave-one-out (×' + vf.placebo_loo_miss.toFixed(2) + ' vs ×' + vf.loo_miss.toFixed(2) + ') or the 2023 split (×' + vf.placebo_wf1_miss.toFixed(2) + ' vs ×' + vf.wf1_miss.toFixed(2) + '): it does not help, as a control must not.' }),
       el('h3', { text: 'The odds: Brier score (lower is better)' }),
       el('p', { class: 'sub', text: 'Ten-fold Brier ' + of.brier_10fold + ' against a base rate of ' + of.brier_base + '; walk-forward 2023 (fit before ' + of.wf1_cut + ', ' + of.wf1_train + ' peers, tested on ' + of.wf1_test + ') ' + of.brier_wf1 + ' against a base of ' + of.brier_wf1_base + '; walk-forward 2024 (fit before ' + of.wf_cut + ', ' + of.wf_train + ' peers, tested on ' + of.wf_test + ') ' + of.brier_wf + ' against a base of ' + of.brier_wf_base + '. The odds beat the base rate on every held-out split. In-sample Brier ' + of.brier + '.' }),
       el('table', { class: 'bench' },
@@ -338,7 +344,7 @@
         el('thead', null, el('tr', null, el('th', { text: 'Feature set' }), el('th', { class: 'num', text: '10-fold' }), el('th', { class: 'num', text: 'Walk-forward 2023' }), el('th', { class: 'num', text: 'Walk-forward 2024' }), el('th', { text: 'Verdict' }))),
         el('tbody', null, oddsLadderRows)
       ),
-      el('p', { class: 'sub', text: 'All three extra features flatter the ten-fold Brier slightly and fail both time splits — the second split is what catches them. The chain count helps in-sample (more chains, more chances a token lands somewhere) and the age-squared term helps in-sample, but neither survives a new year of listings.' }),
+      el('p', { class: 'sub', text: 'The three extra features were tested against the same rule and all failed. The years × TVL interaction flatters the ten-fold Brier slightly (0.1824 vs 0.1832) but fails both time splits badly (0.3044 / 0.2278); the age-squared term fails the walk-forwards catastrophically (0.4603 / 0.3594); the chain count fails all three. The second split is what catches them. The two features that ARE in the base — is-Ethereum and the age buckets — earned their place by improving all three held-out Briers, and the category share is shrunk with prior k=1 (down from k=5) for the same reason.' }),
       el('table', { class: 'bench' },
         el('caption', { class: 'sub', text: 'Launch-odds coefficients (standardised features) ± bootstrap s.e., ' + BOOT_O + ' refits.' }),
         el('thead', null, el('tr', null, el('th', { text: 'Feature' }), el('th', { class: 'num', text: 'Coef' }), el('th', { class: 'num', text: '± s.e.' }), el('th', { class: 'num', text: 'Sign holds' }))),

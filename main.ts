@@ -1,4 +1,4 @@
-// Token Radar (radar-5): a Node 22 program, standard library only.
+// Token Radar (radar-6): a Node 22 program, standard library only.
 //
 // Reads the sealed snapshot from /input/snapshot.json (or --input <file|dir>), scores every
 // rankable pre-token protocol with the model in lib/model.ts — implied value is a fitted
