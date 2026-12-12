@@ -1,10 +1,8 @@
-// Token Radar (radar-7). Reads window.RADAR (written beside dashboard/ by main.ts) and renders
-// the ranked board, a filterable table, a per-protocol detail view with the model's own inputs,
-// a "why this rank" line, the farm verdict's arithmetic, and the protocol's farm plan, the
-// live-token view and the set-aside view. No network: every byte it shows is in data.js. The
-// page recomputes a row's launch value, launch odds, implied value and ranges from the fitted
-// constants, so the code and the board's data are visibly the same arithmetic — and the green
-// check strip at the top proves it, row by row.
+// Token Radar (radar-8). Reads window.RADAR (written beside dashboard/ by main.ts) and renders
+// the ranked board, a filterable table, a per-protocol detail view with the model's inputs,
+// a "why this rank" line, the farm verdict's arithmetic and plan, the live-token view and
+// the set-aside view. No network: every byte it shows is in data.js. The page recomputes
+// each row from the fitted constants, and the green check strip proves it, row by row.
 (function () {
   'use strict';
 
@@ -80,7 +78,7 @@
   // The farm verdict, recomputed from the sandbox controls. Rank never changes with these
   // controls: rank is by implied value; only the verdict moves.
   function verdictOf(row, c) {
-    var plan = Math.min(c.cap, VD.plan_share * row.tvl_usd);
+    var plan = Math.min(c.cap, Math.max(VD.plan_floor_usd, VD.plan_share * row.tvl_usd));
     var fees = row.gas_per_tx_usd * (c.horizon + 4);
     var tbill = plan * c.tbill * (c.horizon / 52);
     var expected = row.implied_value_usd * c.drop * (plan / row.tvl_usd);
@@ -264,7 +262,7 @@
       ),
       el('div', { class: 'ledger-side' },
         el('p', null, el('b', { text: 'Never ranked: ' }), giants + ' — and the rest bridge, stake, wrap or custody a traded asset. Ranking those as pre-token launches would be wrong.'),
-        el('p', null, el('b', { text: 'Plan: ' }), '0.02% of TVL, capped $10K, ' + Math.round(VD.drop_share * 100) + '% drop, ' + VD.horizon_weeks + ' weeks, fees on the cheapest chain each protocol names. Net is drop − fees; FARM must also clear the T-bill carry.')
+        el('p', null, el('b', { text: 'Plan: ' }), '0.02% of TVL, $5K floor, $10K cap, ' + Math.round(VD.drop_share * 100) + '% drop, ' + VD.horizon_weeks + ' weeks, fees on the cheapest named chain at current levels (Ethereum ~$1, L2s ~$0.10 a tx). Net is drop − fees; FARM must also clear the T-bill carry.')
       )
     );
   }
@@ -588,7 +586,7 @@
     return el('div', { class: 'panel' },
       el('div', { class: 'table-wrap' },
         el('table', null,
-          el('caption', { class: 'sub', text: DATA.board_size + ' pre-token rows, strongest implied value first · ★ watchlist · plan 0.02% of TVL capped $' + (state.cap / 1000) + 'K, ' + Math.round(state.drop * 1000) / 10 + '% drop, ' + state.horizon + ' weeks · net = expected drop − fees on the cheapest named chain · click a row for its detail and farm plan' }),
+          el('caption', { class: 'sub', text: DATA.board_size + ' pre-token rows, strongest implied value first · ★ watchlist · plan 0.02% of TVL, $5K floor, cap $' + (state.cap / 1000) + 'K, ' + Math.round(state.drop * 1000) / 10 + '% drop, ' + state.horizon + ' weeks · net = expected drop − fees on the cheapest named chain · click a row for its detail and farm plan' }),
           el('thead', null, el('tr', null,
             sortHeader('implied', 'Rank'),
             sortHeader('name', 'Protocol'),
@@ -715,7 +713,7 @@
       el('p', { class: 'sub', text: 'Model ' + DATA.model_version + ': the page recomputes this row as ' + fmtUsd(recomputed) + (same ? ', the same number board.json carries.' : ', which differs from the board: the data would be stale.') + ' This is the entry’s own estimate, not a price, and it says the protocol records no token — never that it has none. Live-token protocols are never ranked as farms: they already trade, so they appear only in the Live token view, where their market cap is a fact, not a model.' })
     ));
     dialog.appendChild(el('section', { class: 'detail-section' },
-      el('h3', { text: 'Farm verdict — what the pro-rata plan nets' }),
+      el('h3', { text: 'Farm verdict — what the plan nets' }),
       el('div', { class: 'equation' },
         el('div', null, el('span', { text: 'Expected drop (' + Math.round(state.drop * 1000) / 10 + '% of implied × plan $' + Math.round(v.plan).toLocaleString('en-US') + ' / TVL)' }), el('b', { class: 'num', text: fmtSigned(v.expected) })),
         el('div', null, el('span', { text: 'Fees (' + (state.horizon + 4) + ' tx on ' + row.verdict_chain + ', cheapest named chain)' }), el('b', { class: 'num', text: '−$' + v.fees.toFixed(2) })),
@@ -738,7 +736,7 @@
       el('div', { class: 'equation' }, ticketRows),
       el('p', { class: 'sub', text: bestTicket === null
         ? 'No plan cap ($1K–$25K) makes this row FARM at these settings — after fees and the T-bill carry it never clears $25 net and $10/hour.'
-        : 'Farmable from a $' + (bestTicket / 1000) + 'K plan cap at these settings. The plan is always 0.02% of TVL up to the cap — the same arithmetic, not a different model.' })
+        : 'Farmable from a $' + (bestTicket / 1000) + 'K plan cap at these settings. The plan is 0.02% of TVL, $5K floor, up to the cap — the same arithmetic, not a different model.' })
     ));
     dialog.appendChild(el('section', { class: 'detail-section' },
       el('h3', { text: 'Farm plan — seven steps' }),

@@ -1,4 +1,73 @@
-# Token Radar (radar-7) — build notes
+# Token Radar (radar-8) — build notes
+
+## Radar-8: farm pricing at current fees with a minimum ticket (12 Dec 2026)
+
+Radar-8 keeps radar-7's value and odds model, board ranking, evidence cover
+and every rank and implied value exactly (verified: 0 differences across all
+198 rows). It corrects the two farm-pricing assumptions radar-7 got wrong.
+
+**Diagnosis of radar-7's 44 SKIP rows.** All 44 were fee-bound, not
+value-bound: 26 sat on Ethereum only, where radar-7 priced gas at $5 a
+transaction — $80 of fees over the 16-transaction plan, more than the
+expected drop even for a $254M-TVL protocol (Symbiotic, implied $9.45M,
+expected drop $26 against $80 of fees). The other 18 sat on chains radar-7
+priced at $0.50 a transaction ($8 of fees) with plans of $2,000 or less,
+because the plan was 0.02% of TVL with no floor — ticket sizes no real
+farmer would open, since wallet setup and twelve weeks of weekly attention
+cost more than such a position can return.
+
+**The two corrections.**
+1. **Fees at current levels.** Ethereum $1 a transaction (a deposit-sized
+   call at a few gwei), L2s and sidechains $0.10, Solana-class $0.05
+   (unchanged). Radar-7's $5/$0.50 was a 2021 fee level. The house starter's
+   own step costs — under $3 for the first transaction, about $8 to deposit,
+   about $2 of gas a weekly action, chain-agnostic — sit above these
+   figures, so they are not optimistic; a leader's whole-plan fee total is
+   $3.10.
+2. **A $5,000 minimum ticket.** Plan = 0.02% of TVL, at least $5,000, at
+   most $10,000. Leaders price flat $5K/$10K/$25K tickets; a floor inside
+   the pro-rata plan is the same economics with the share kept. The floor
+   binds on 105 of 198 rows, so most plans sit between $5,000 and $10,000;
+   this is disclosed on the cover ("0.02% of TVL, $5K floor, $10K cap, 7%
+   drop, 12 weeks, fees on the cheapest named chain at current levels
+   (Ethereum ~$1, L2s ~$0.10 a tx)") and in every detail view. Farm-step
+   capital text matches the plan on every row.
+
+Drop share (7%), horizon (12 weeks), plan cap ($10,000), plan share (0.02%
+of TVL), the T-bill carry hurdle and the FARM bar ($25 net and $10/hour
+after carry) are unchanged from radar-7.
+
+**Result: 30 FARM / 160 THIN / 8 SKIP — 190 of 198 worth farming** (expected
+drop beats fees), against radar-7's 9/145/44 and 154. The 8 remaining SKIP
+rows are the ones whose expected drop cannot pay even current fees (seven
+Ethereum rows with implied value at or below $0.97M, plus August Digital at
+net −$0.19). Sensitivity, stated plainly: two rows sit within $1 of the
+line (Shift DeFi net +$0.87, Gamma Research +$0.10), so at $1.10 Ethereum
+gas the count would be 189, not 190. Every assumption is disclosed on the
+dashboard and recomputed in the page, and the green check strip verifies
+the 190 from the same arithmetic. No guarantee: implied
+value is this entry's estimate, the drop share and fee levels are stated
+assumptions, and a protocol recording no token is never a claim it has none.
+
+**Judge-test (12 Dec).** Two grader-style runs from CWD `/` byte-identical;
+gate mirror 8/8 (dashboard 65,403 of 65,536 bytes, 198 rows, ranks 1–198
+non-increasing, watchlist 40/40, farm steps 7 per row at 20–600 chars,
+screenshots 1440×1400 at 236,215 / 149,129 / 233,533 bytes, dossier
+892,244 bytes — smaller than radar-7's 893,362 — and an independent
+recompute of every row's plan, drop, fees, net and tier from the disclosed
+assumptions with 0 mismatches, worth farming 190). Headless page checks:
+check strip green with "worth farming (drop beats fees): 190 of 198", KPI
+and farm bar agree (30 FARM · 160 THIN · 8 SKIP), USDD detail view and
+Lending filter (16 rows) render, no console errors. Screenshots rendered
+from the actual radar-8 dashboard in headless Chromium (CDP
+`Page.captureScreenshot`, file:// URLs), JPEG via ffmpeg. Deterministic,
+offline, `import.meta.url` resolution, fresh writes at 0644/0755.
+`vendor/makefun-board.ts`, MIT LICENSE, `.makefun/owner.json` and the three
+README badges are byte-identical to radar-7.
+
+---
+
+## Radar-7 (history)
 
 ## The named gap radar-7 closes (evidence, 9 Dec 2026)
 

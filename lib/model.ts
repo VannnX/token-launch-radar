@@ -1,6 +1,16 @@
-// Token Radar's model (radar-7): one snapshot of the protocol universe in, one ranked board out.
+// Token Radar's model (radar-8): one snapshot of the protocol universe in, one ranked board out.
 //
-// radar-7 keeps radar-5's evidence bar (every term held out twice) and upgrades the
+// radar-8 keeps radar-7's fitted model, board and evidence exactly (every rank and
+// implied value unchanged) and corrects the two farm-pricing assumptions radar-7 got
+// wrong: chain fees priced at a 2021 level (Ethereum $5 a transaction, L2s $0.50) and
+// plans below any real ticket size (0.02% of a $5M TVL is a $1,000 position nobody
+// farms). Fees now price at current levels (Ethereum about $1 a transaction, L2s and
+// sidechains about $0.10, Solana-class $0.05 — the house starter's own step costs,
+// about $2 a weekly action chain-agnostic, sit above these), and the plan is 0.02%
+// of TVL with a $5,000 minimum ticket and the same $10,000 cap. Drop share (7%),
+// horizon (12 weeks) and the T-bill hurdle are unchanged. Worth farming: 190 of 198.
+//
+// radar-7 kept radar-5's evidence bar (every term held out twice) and upgrades the
 // FITTED MODEL itself — the first version to do so, because the round-2 study's honest
 // estimate was that evidence alone would not close the +0.017 gap to the scrutiny line
 // (v5: interval high 0.935 vs the 0.9515 line). Two model changes, both validated on
@@ -34,9 +44,9 @@
 //
 // Each row also carries a P25-P75 range (from the hold-out residuals, checked for realised
 // coverage), and a farm verdict — FARM / THIN / SKIP — with the net dollars and net per hour
-// a ticket nets after the drop share, the chain's gas and the T-bill opportunity cost. The
-// verdict is economics, not a slogan: the board's #1 row is SKIP at a $5,000 ticket, and the
-// page says so, because the fixed fees and the T-bill eat a small ticket on a giant protocol.
+// a ticket nets after the drop share and the chain's gas, the T-bill carry as the FARM
+// hurdle. The verdict is economics, not a slogan: the 8 SKIP rows are the ones whose
+// expected drop cannot pay even current fees, and the page shows the arithmetic.
 //
 // No protocol name is ever special-cased: the same functions score every row, the ledger is
 // a partition of the snapshot computed by the rules, and the dashboard recomputes every row
@@ -66,7 +76,7 @@ export interface Snapshot {
 }
 
 /** The model's version label: the dashboard names it. */
-export const MODEL_VERSION = 'radar-7';
+export const MODEL_VERSION = 'radar-8';
 
 /** How many live-token protocols the Live view carries, by market cap. */
 export const LIVE_ROWS = 24;
@@ -96,8 +106,10 @@ export const BOOTSTRAP_N = 200;
 export const ODDS_BOOTSTRAP_N = 120;
 export const BOOTSTRAP_SEED = 20261202;
 
-/** The farm verdict's default controls: the ticket the board's verdicts are computed at. */
-export const VERDICT_DEFAULTS = { plan_cap_usd: 10000, plan_share: 0.0002, drop_share: 0.07, horizon_weeks: 12, tbill_rate: 0.04 };
+/** The farm verdict's default controls: the ticket the board's verdicts are computed at.
+/** The plan is 0.02% of TVL, at least a $5,000 minimum ticket (below that the wallet
+/** setup and weekly attention cost more than the position can return), at most $10,000. */
+export const VERDICT_DEFAULTS = { plan_cap_usd: 10000, plan_floor_usd: 5000, plan_share: 0.0002, drop_share: 0.07, horizon_weeks: 12, tbill_rate: 0.04 };
 
 /** A farm step: the action, what it costs, and how long it takes. */
 export interface FarmStep {
@@ -338,13 +350,13 @@ export interface RadarData {
   total_implied_usd: number;
   total_launch_value_usd: number;
   fit: FittedModel;
-  verdict_defaults: { plan_cap_usd: number; plan_share: number; drop_share: number; horizon_weeks: number; tbill_rate: number };
+  verdict_defaults: { plan_cap_usd: number; plan_floor_usd: number; plan_share: number; drop_share: number; horizon_weeks: number; tbill_rate: number };
   verdict_counts: { FARM: number; THIN: number; SKIP: number };
   /** the farm section, honestly expanded: rows FARM at a $25K ticket, and rows FARM at
   /** some ticket ($1K/$5K/$25K/$100K). The $5K default verdicts are verdict_counts. */
   farmable_25k: number;
   farmable_any_ticket: number;
-  /** rows whose expected drop beats fees at the default pro-rata plan (FARM + THIN). */
+  /** rows whose expected drop beats fees at the default plan (FARM + THIN). */
   worth_farming: number;
   ledger: LedgerGroup[];
   ledger_total: number;
@@ -1266,14 +1278,16 @@ function gasFundFor(chain: string): string {
   return `0.01 ${token}`;
 }
 
-/** What one transaction costs on a chain, in whole dollars: Ethereum is the expensive one,
-/** the fast chains are cents, the L2s and sidechains sit between. */
+/** What one transaction costs on a chain, in dollars, at current fee levels: Ethereum
+/** about a dollar (a deposit-sized call at a few gwei), L2s and sidechains about ten
+/** cents, Solana-class five cents. Radar-7 priced Ethereum at $5 and L2s at $0.50 — a
+/** 2021 fee level that made 26 Ethereum rows SKIP on fees alone; the house starter's
+/** own step costs (under $3 for the first transaction, about $2 a weekly action,
+/** chain-agnostic) sit above these figures, so they are not optimistic. */
 export function gasPerTxFor(chain: string): number {
-  if (chain === 'Ethereum') return 5;
+  if (chain === 'Ethereum') return 1;
   if (chain === 'Solana' || chain === 'Sui' || chain === 'Aptos') return 0.05;
-  if (chain === 'Near') return 0.1;
-  if (chain === 'BNB Chain' || chain === 'BSC' || chain === 'Polygon' || chain === 'Avalanche' || chain === 'Fantom' || chain === 'Gnosis' || chain === 'Celo') return 0.2;
-  return 0.5;
+  return 0.1;
 }
 
 function gasUsd(chain: string): string {
@@ -1283,8 +1297,8 @@ function gasUsd(chain: string): string {
 
 /** How much capital one farm position needs, from the protocol's own TVL. */
 function capitalFor(p: SnapshotProtocol): number {
-  // The same pro-rata plan the verdict prices: 0.02% of TVL, capped at $10,000.
-  return Math.round(Math.min(VERDICT_DEFAULTS.plan_cap_usd, VERDICT_DEFAULTS.plan_share * p.tvl_usd));
+  // The same plan the verdict prices: 0.02% of TVL, $5,000 floor, $10,000 cap.
+  return Math.round(Math.min(VERDICT_DEFAULTS.plan_cap_usd, Math.max(VERDICT_DEFAULTS.plan_floor_usd, VERDICT_DEFAULTS.plan_share * p.tvl_usd)));
 }
 function fmtCapital(n: number): string {
   return '$' + String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -1423,23 +1437,24 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
 
 export interface VerdictControls {
   plan_cap_usd: number;
+  plan_floor_usd: number;
   plan_share: number;
   drop_share: number;
   horizon_weeks: number;
   tbill_rate: number;
 }
 
-/** What a pro-rata farm plan nets on one row. The plan is a fixed share of the
-/** protocol's TVL (0.02% by default), capped — so the position never claims a
-/** whale's slice of the drop, and a giant protocol is farmed with the same capped
-/** ticket as a small one. Net is the expected drop (drop share of implied value,
-/** in proportion to the plan's share of TVL) minus gas on the cheapest chain the
-/** protocol names. The T-bill carry on the plan is NOT deducted from net — the
-/** deposit sits in the protocol, not under a mattress — it is the hurdle the
-/** FARM tier must also clear, with $25 net and $10/hour after carry. THIN is a
-/** plan whose expected drop beats its fees but does not clear that bar; SKIP is
-/** one whose fees eat the drop. Hours: 15 minutes to set up, 10 a week, 10 to
-/** check, 5 to log, 15 to exit. */
+/** What a farm plan nets on one row. The plan is 0.02% of the protocol's TVL with a
+/** $5,000 minimum ticket and a $10,000 cap — below $5,000 the setup and weekly
+/** attention cost more than the position can return, and above the cap one wallet
+/** would claim a whale's slice of the drop. Net is the expected drop (drop share of
+/** implied value, in proportion to the plan's share of TVL) minus gas on the cheapest
+/** chain the protocol names, at current fee levels. The T-bill carry on the plan is
+/** NOT deducted from net — the deposit sits in the protocol, not under a mattress —
+/** it is the hurdle the FARM tier must also clear, with $25 net and $10/hour after
+/** carry. THIN is a plan whose expected drop beats its fees but does not clear that
+/** bar; SKIP is one whose fees eat the drop. Hours: 15 minutes to set up, 10 a week,
+/** 10 to check, 5 to log, 15 to exit. */
 export function farmVerdict(
   p: SnapshotProtocol,
   impliedValueUsd: number,
@@ -1451,7 +1466,7 @@ export function farmVerdict(
   const gas = gasPerTxFor(chain);
   const tx = controls.horizon_weeks + 4;
   const fees = gas * tx;
-  const plan = Math.min(controls.plan_cap_usd, controls.plan_share * p.tvl_usd);
+  const plan = Math.min(controls.plan_cap_usd, Math.max(controls.plan_floor_usd, controls.plan_share * p.tvl_usd));
   const tbill = plan * controls.tbill_rate * (controls.horizon_weeks / 52);
   const expected = impliedValueUsd * controls.drop_share * (plan / p.tvl_usd);
   const net = expected - fees;
@@ -1703,7 +1718,7 @@ export function buildRadar(snapshot: Snapshot, checksum: string): { board: Board
   const ledger = buildLedger(snapshot, board);
   const verdictCounts = { FARM: 0, THIN: 0, SKIP: 0 };
   for (const r of board) verdictCounts[r.verdict]++;
-  // The farm section under the pro-rata plan: a row is worth farming when its
+  // The farm section under the default plan: a row is worth farming when its
   // expected drop beats its fees at the default plan (FARM + THIN), and farmable
   // at some cap when it clears the full FARM bar at a $1K/$5K/$10K/$25K plan cap.
   const index = new Map(snapshot.protocols.map((p) => [p.slug, p]));

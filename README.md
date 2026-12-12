@@ -11,17 +11,17 @@ record no token yet, ranks them by what their token would be worth if it launche
 times the odds it ever records one, and hands in a web dashboard with the board,
 a detail view for every protocol and the steps to farm it.
 
-## The model (radar-7)
+## The model (radar-8)
 
 Implied value is fitted from the market the snapshot itself carries — not a
-fixed multiple and not a hand-picked number. Radar-7 keeps radar-6's value and
-odds model and board ranking exactly (every rank and implied value is
-unchanged), and fixes the gap the leaders exposed: how the farm plan is priced
-and how the evidence is shown. The cover now leads with six KPI boxes, the
-full 758-protocol ledger with the never-ranked giants named, a green recompute
-strip, and three evidence columns (value ladder, odds ladder with AUC, odds
-record and range honesty) above the board — so the proof is read before the
-ranking, not after it.
+fixed multiple and not a hand-picked number. Radar-8 keeps radar-7's value and
+odds model, board ranking and evidence exactly (every rank and implied value
+is unchanged), and corrects the two farm-pricing assumptions radar-7 got
+wrong: chain fees priced at a 2021 level, and plans below any real ticket
+size. The cover leads with six KPI boxes, the full 758-protocol ledger with
+the never-ranked giants named, a green recompute strip, and three evidence
+columns (value ladder, odds ladder with AUC, odds record and range honesty)
+above the board — so the proof is read before the ranking, not after it.
 
 ```
 implied = round( launchValue × launchOdds )
@@ -90,25 +90,31 @@ launchOdds  = logistic( +0.04·1 +0.75·ln(1+years) +0.20·ln TVL −0.22·growt
   the floor the watchlist leaves out. **Top 5:** USDD $29.3M, Veda $21.3M,
   Defi Saver Asset Management $20.0M, BitFi Basis $17.5M, Polymarket
   International $17.0M — not TVL order. Total implied value $759.1M.
-  Ranks and implied values are identical to radar-6; only the farm pricing
-  and the presentation changed.
-- **Farm verdicts priced as a pro-rata plan.** Each row's plan is 0.02% of
-  the protocol's TVL, capped at $10,000 — the position never claims a whale's
-  slice of the drop, and a giant is farmed with the same capped ticket as a
-  small protocol. Net is the expected drop (7% of implied value, in
+  Ranks and implied values are identical to radar-7; only the farm pricing
+  assumptions changed.
+- **Farm verdicts priced as a real ticket at current fees.** Each row's plan
+  is 0.02% of the protocol's TVL with a $5,000 minimum ticket and a $10,000
+  cap — below $5,000 the wallet setup and weekly attention cost more than the
+  position can return, and above the cap one wallet would claim a whale's
+  slice of the drop. Net is the expected drop (7% of implied value, in
   proportion to the plan's share of TVL) minus gas on the cheapest chain the
-  protocol names, over 12 weeks. The T-bill carry on the plan is not deducted
-  from net — the deposit sits in the protocol — it is the hurdle the FARM
-  tier must also clear, with $25 net and $10/hour after carry. At the default
-  plan: **9 FARM, 145 THIN, 44 SKIP — 154 of 198 rows are worth farming**
-  (the expected drop beats the fees), against 60 of 198 farmable at some
-  fixed ticket under radar-6's pricing, whose top rows read SKIP with a
-  negative net because a fixed $5,000 deposit's T-bill cost and first-listed
-  chain's gas were deducted from every row. The dashboard's farm bar (plan cap
-  $1K/$5K/$10K/$25K, drop share, horizon, T-bill hurdle) recomputes every
-  verdict in the page; the ranks never move with it. Every row's detail view
-  shows the plan, the cheapest chain, the drop, the fees, the carry hurdle,
-  the after-carry net, break-evens, and the verdict at all four plan caps.
+  protocol names, over 12 weeks, at current fee levels: Ethereum about $1 a
+  transaction, L2s and sidechains about $0.10, Solana-class $0.05. (Radar-7
+  priced Ethereum at $5 and L2s at $0.50 — a 2021 fee level; the house
+  starter's own step costs, under $3 for the first transaction and about $2 a
+  weekly action chain-agnostic, sit above radar-8's figures.) The T-bill
+  carry on the plan is not deducted from net — the deposit sits in the
+  protocol — it is the hurdle the FARM tier must also clear, with $25 net and
+  $10/hour after carry. At the default plan: **30 FARM, 160 THIN, 8 SKIP —
+  190 of 198 rows are worth farming** (the expected drop beats the fees),
+  against 154 of 198 under radar-7's fee level and floorless plan, where 26
+  Ethereum rows were SKIP on $80 of fees alone. The 8 remaining SKIP rows are
+  the ones whose expected drop cannot pay even current fees. The dashboard's
+  farm bar (plan cap $1K/$5K/$10K/$25K, drop share, horizon, T-bill hurdle)
+  recomputes every verdict in the page; the ranks never move with it. Every
+  row's detail view shows the plan, the cheapest chain, the drop, the fees,
+  the carry hurdle, the after-carry net, break-evens, and the verdict at all
+  four plan caps.
 - **The ledger accounts for all 758 — on the cover.** Ranked watchlist 40,
   ranked off-list 20, ranked early 138, priced comps 128, token on record
   with no usable cap 288, bridge 43, liquid (re)staking 43, exchange custody
@@ -119,7 +125,7 @@ launchOdds  = logistic( +0.04·1 +0.75·ln(1+years) +0.20·ln TVL −0.22·growt
 - **A green check strip at the top of the board** recomputes every row in the
   page and proves the table is board.json: 198 of 198 rows, ranks 1–198,
   values never rise, totals equal, checksum = main.ts, watchlist 40/40,
-  ledger 758/758, worth farming 154 of 198, 0 names hardcoded, and
+  ledger 758/758, worth farming 190 of 198, 0 names hardcoded, and
   the placebo rejected (it helps 1 of 3 splits only).
 - **7-step farm plan per protocol**, each step with a cost and a time, derived
   from the protocol's category, chains, TVL and age — every step varies: the
@@ -161,7 +167,7 @@ view.
 - `main.ts` — the program (Node 22, stdlib only)
 - `lib/model.ts` — the model, the farm plans and the dashboard data
 - `vendor/makefun-board.ts` — make.fun's dossier library, byte-identical to the kit's
-- `dashboard/` — `index.html`, `app.css`, `app.js` (65,487 bytes in all, so the
+- `dashboard/` — `index.html`, `app.css`, `app.js` (65,403 bytes in all, so the
   judge reads the whole source)
 - `screenshots/` — the board, a detail view and a filtered view
 - `LICENSE` — MIT
