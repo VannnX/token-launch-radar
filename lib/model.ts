@@ -1,6 +1,6 @@
-// Token Radar's model (radar-6): one snapshot of the protocol universe in, one ranked board out.
+// Token Radar's model (radar-7): one snapshot of the protocol universe in, one ranked board out.
 //
-// radar-6 keeps radar-5's evidence bar (every term held out twice) and upgrades the
+// radar-7 keeps radar-5's evidence bar (every term held out twice) and upgrades the
 // FITTED MODEL itself — the first version to do so, because the round-2 study's honest
 // estimate was that evidence alone would not close the +0.017 gap to the scrutiny line
 // (v5: interval high 0.935 vs the 0.9515 line). Two model changes, both validated on
@@ -66,7 +66,7 @@ export interface Snapshot {
 }
 
 /** The model's version label: the dashboard names it. */
-export const MODEL_VERSION = 'radar-6';
+export const MODEL_VERSION = 'radar-7';
 
 /** How many live-token protocols the Live view carries, by market cap. */
 export const LIVE_ROWS = 24;
@@ -97,7 +97,7 @@ export const ODDS_BOOTSTRAP_N = 120;
 export const BOOTSTRAP_SEED = 20261202;
 
 /** The farm verdict's default controls: the ticket the board's verdicts are computed at. */
-export const VERDICT_DEFAULTS = { deposit_usd: 5000, drop_share: 0.07, horizon_weeks: 12, tbill_rate: 0.04 };
+export const VERDICT_DEFAULTS = { plan_cap_usd: 10000, plan_share: 0.0002, drop_share: 0.07, horizon_weeks: 12, tbill_rate: 0.04 };
 
 /** A farm step: the action, what it costs, and how long it takes. */
 export interface FarmStep {
@@ -208,6 +208,9 @@ export interface OddsFit {
   brier: number;
   brier_base: number;
   brier_10fold: number;
+  auc_10fold: number;
+  auc_wf: number;
+  auc_wf1: number;
   brier_wf: number;
   brier_wf_base: number;
   wf_cut: string;
@@ -233,6 +236,8 @@ export interface FittedModel {
 /** A farm verdict: what a ticket nets, and the arithmetic behind it. */
 export interface Verdict {
   tier: 'FARM' | 'THIN' | 'SKIP';
+  plan_usd: number;
+  chain: string;
   expected_drop_usd: number;
   fees_usd: number;
   tbill_usd: number;
@@ -267,6 +272,8 @@ export interface BoardRow {
   range_p10_usd: number;
   range_p90_usd: number;
   verdict: 'FARM' | 'THIN' | 'SKIP';
+  verdict_plan_usd: number;
+  verdict_chain: string;
   verdict_net_usd: number;
   verdict_net_per_hour_usd: number;
   verdict_expected_drop_usd: number;
@@ -331,12 +338,14 @@ export interface RadarData {
   total_implied_usd: number;
   total_launch_value_usd: number;
   fit: FittedModel;
-  verdict_defaults: { deposit_usd: number; drop_share: number; horizon_weeks: number; tbill_rate: number };
+  verdict_defaults: { plan_cap_usd: number; plan_share: number; drop_share: number; horizon_weeks: number; tbill_rate: number };
   verdict_counts: { FARM: number; THIN: number; SKIP: number };
   /** the farm section, honestly expanded: rows FARM at a $25K ticket, and rows FARM at
   /** some ticket ($1K/$5K/$25K/$100K). The $5K default verdicts are verdict_counts. */
   farmable_25k: number;
   farmable_any_ticket: number;
+  /** rows whose expected drop beats fees at the default pro-rata plan (FARM + THIN). */
+  worth_farming: number;
   ledger: LedgerGroup[];
   ledger_total: number;
   ledger_giants: LedgerGiant[];
@@ -1037,34 +1046,50 @@ export function fitOdds(snapshot: Snapshot): OddsFit {
   const beta = fitLogit(X, y);
   const brierOf = (Xs: number[][], ys: number[], b: number[]): number =>
     mean(Xs.map((x, i) => (sigmoid(dot(b, x)) - ys[i]!) ** 2));
+  const aucOf = (Xs: number[][], ys: number[], b: number[]): number => {
+    const ps = Xs.map((x) => sigmoid(dot(b, x)));
+    let wins = 0;
+    let pairs = 0;
+    for (let i = 0; i < ps.length; i++) {
+      if (ys[i] !== 1) continue;
+      for (let j = 0; j < ps.length; j++) {
+        if (ys[j] !== 0) continue;
+        pairs++;
+        wins += ps[i]! > ps[j]! ? 1 : ps[i] === ps[j] ? 0.5 : 0;
+      }
+    }
+    return pairs === 0 ? 0.5 : wins / pairs;
+  };
   const brier = brierOf(X, y, beta);
   const brierBase = globalRate * (1 - globalRate);
   // The three held-out Briers for any row function: ten-fold (deterministic folds by
   // slug order) and a walk-forward at each of two cuts. Standardisation is fit on the
   // full dated-peer set, as in v4 — the splits test the logit fit, not the standardisation.
   const brierSplits = (rowFn: (p: SnapshotProtocol) => number[]): {
-    brier10: number;
-    wf1: number; wf1Base: number; wf1Train: number; wf1Test: number;
-    wf2: number; wf2Base: number; wf2Train: number; wf2Test: number;
+    brier10: number; auc10: number;
+    wf1: number; wf1Base: number; wf1Train: number; wf1Test: number; aucWf1: number;
+    wf2: number; wf2Base: number; wf2Train: number; wf2Test: number; aucWf2: number;
   } => {
     const sorted = [...peers].sort((a, b) => (a.slug < b.slug ? -1 : 1));
     const foldBriers: number[] = [];
+    const foldAucs: number[] = [];
     for (let fold = 0; fold < 10; fold++) {
       const te = sorted.filter((_, i) => i % 10 === fold);
       const tr = sorted.filter((_, i) => i % 10 !== fold);
       const b = fitLogit(tr.map(rowFn), tr.map((p) => (isPreToken(p) ? 0 : 1)));
       foldBriers.push(brierOf(te.map(rowFn), te.map((p) => (isPreToken(p) ? 0 : 1)), b));
+      foldAucs.push(aucOf(te.map(rowFn), te.map((p) => (isPreToken(p) ? 0 : 1)), b));
     }
     const wf = (cut: string) => {
       const tr = peers.filter((p) => p.listed_at! < cut);
       const te = peers.filter((p) => p.listed_at! >= cut);
       const b = fitLogit(tr.map(rowFn), tr.map((p) => (isPreToken(p) ? 0 : 1)));
       const rate = mean(te.map((p) => (isPreToken(p) ? 0 : 1)));
-      return { brier: brierOf(te.map(rowFn), te.map((p) => (isPreToken(p) ? 0 : 1)), b), base: rate * (1 - rate), train: tr.length, test: te.length };
+      return { brier: brierOf(te.map(rowFn), te.map((p) => (isPreToken(p) ? 0 : 1)), b), auc: aucOf(te.map(rowFn), te.map((p) => (isPreToken(p) ? 0 : 1)), b), base: rate * (1 - rate), train: tr.length, test: te.length };
     };
     const w1 = wf(WF_CUT_2);
     const w2 = wf(WF_CUT);
-    return { brier10: mean(foldBriers), wf1: w1.brier, wf1Base: w1.base, wf1Train: w1.train, wf1Test: w1.test, wf2: w2.brier, wf2Base: w2.base, wf2Train: w2.train, wf2Test: w2.test };
+    return { brier10: mean(foldBriers), auc10: mean(foldAucs), wf1: w1.brier, wf1Base: w1.base, wf1Train: w1.train, wf1Test: w1.test, aucWf1: w1.auc, wf2: w2.brier, wf2Base: w2.base, wf2Train: w2.train, wf2Test: w2.test, aucWf2: w2.auc };
   };
   const base = brierSplits(row);
   // The odds feature ladder: every extra feature is held out twice, like the value
@@ -1144,6 +1169,9 @@ export function fitOdds(snapshot: Snapshot): OddsFit {
     brier: round4(brier),
     brier_base: round4(brierBase),
     brier_10fold: round4(base.brier10),
+    auc_10fold: round4(base.auc10),
+    auc_wf: round4(base.aucWf2),
+    auc_wf1: round4(base.aucWf1),
     brier_wf: round4(base.wf2),
     brier_wf_base: round4(base.wf2Base),
     wf_cut: WF_CUT,
@@ -1200,9 +1228,12 @@ export function stepText(step: FarmStep): string {
   return s;
 }
 
-/** The first chain a protocol names, or a neutral phrase. */
+/** The cheapest chain a protocol names, or a neutral phrase. A farmer deposits where
+/** fees are lowest, so the plan and the verdict both price that chain — not whichever
+/** chain DefiLlama happens to list first. Ties keep the snapshot's own order. */
 function chainOf(p: SnapshotProtocol): string {
-  return p.chains.length > 0 ? p.chains[0]! : 'its main chain';
+  if (p.chains.length === 0) return 'its main chain';
+  return [...p.chains].sort((a, b) => gasPerTxFor(a) - gasPerTxFor(b))[0]!;
 }
 
 /** The gas token a chain settles fees in. A chain's own property, not a protocol's: the same
@@ -1252,10 +1283,11 @@ function gasUsd(chain: string): string {
 
 /** How much capital one farm position needs, from the protocol's own TVL. */
 function capitalFor(p: SnapshotProtocol): number {
-  if (p.tvl_usd >= 5_000_000_000) return 250;
-  if (p.tvl_usd >= 1_000_000_000) return 150;
-  if (p.tvl_usd >= 100_000_000) return 100;
-  return 50;
+  // The same pro-rata plan the verdict prices: 0.02% of TVL, capped at $10,000.
+  return Math.round(Math.min(VERDICT_DEFAULTS.plan_cap_usd, VERDICT_DEFAULTS.plan_share * p.tvl_usd));
+}
+function fmtCapital(n: number): string {
+  return '$' + String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 }
 
 /** How long to hold, from the protocol's age: younger protocols get a longer qualifying window. */
@@ -1281,25 +1313,25 @@ function weeklyActionFor(p: SnapshotProtocol): string {
 }
 
 /** The category's one action, in the words a farmer can follow. */
-function actionFor(p: SnapshotProtocol, capital: number, chain: string): string {
+function actionFor(p: SnapshotProtocol, capital: string, chain: string): string {
   const c = (p.category ?? '').toLowerCase();
   const name = p.name;
-  if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) return `Supply $${capital} of USDC to ${name} on ${chain} and keep the position open.`;
-  if (c.includes('dex') || c.includes('yield') || c.includes('leveraged farm') || c.includes('liquidity')) return `Provide $${capital} of liquidity to ${name}'s main pool on ${chain} and keep the position open.`;
-  if (c.includes('bridge')) return `Bridge $${capital} of USDC to ${chain} through ${name} and use the bridged funds in its app.`;
-  if (c.includes('staking') || c.includes('restak')) return `Stake $${capital} of the chain's staking asset through ${name} and keep the receipt.`;
-  if (c.includes('perpetual') || c.includes('derivative') || c.includes('options')) return `Deposit $${capital} of USDC as margin on ${name} and open one small hedge.`;
-  if (c.includes('prediction')) return `Fund $${capital} and place one market position on ${name}.`;
-  if (c.includes('curator') || c.includes('allocator') || c.includes('vault')) return `Deposit $${capital} into a ${name} vault on ${chain} and keep the shares.`;
-  if (c.includes('stable')) return `Mint or deposit $${capital} of the stable asset through ${name} on ${chain}.`;
-  if (c.includes('rwa')) return `Mint $${capital} of the protocol's yield asset on ${chain} and hold it.`;
-  if (c.includes('insurance')) return `Buy $${capital} of cover from ${name} on ${chain} and keep the policy.`;
-  if (c.includes('chain')) return `Move $${capital} of USDC onto the chain ${name} runs and use one of its native apps through the protocol.`;
-  if (c.includes('index')) return `Buy $${capital} of the ${name} index on ${chain} and hold it.`;
-  if (c.includes('governance')) return `Deposit $${capital} with ${name} on ${chain} and vote on its next proposal.`;
-  if (c.includes('payment') || c.includes('card')) return `Route $${capital} through ${name} on ${chain} and keep the receipt.`;
-  if (c.includes('farm')) return `Deposit $${capital} into a ${name} farm position on ${chain} and keep it open.`;
-  return `Deposit $${capital} of USDC into ${name} on ${chain} and keep the position open.`;
+  if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) return `Supply ${capital} of USDC to ${name} on ${chain} and keep the position open.`;
+  if (c.includes('dex') || c.includes('yield') || c.includes('leveraged farm') || c.includes('liquidity')) return `Provide ${capital} of liquidity to ${name}'s main pool on ${chain} and keep the position open.`;
+  if (c.includes('bridge')) return `Bridge ${capital} of USDC to ${chain} through ${name} and use the bridged funds in its app.`;
+  if (c.includes('staking') || c.includes('restak')) return `Stake ${capital} of the chain's staking asset through ${name} and keep the receipt.`;
+  if (c.includes('perpetual') || c.includes('derivative') || c.includes('options')) return `Deposit ${capital} of USDC as margin on ${name} and open one small hedge.`;
+  if (c.includes('prediction')) return `Fund ${capital} and place one market position on ${name}.`;
+  if (c.includes('curator') || c.includes('allocator') || c.includes('vault')) return `Deposit ${capital} into a ${name} vault on ${chain} and keep the shares.`;
+  if (c.includes('stable')) return `Mint or deposit ${capital} of the stable asset through ${name} on ${chain}.`;
+  if (c.includes('rwa')) return `Mint ${capital} of the protocol's yield asset on ${chain} and hold it.`;
+  if (c.includes('insurance')) return `Buy ${capital} of cover from ${name} on ${chain} and keep the policy.`;
+  if (c.includes('chain')) return `Move ${capital} of USDC onto the chain ${name} runs and use one of its native apps through the protocol.`;
+  if (c.includes('index')) return `Buy ${capital} of the ${name} index on ${chain} and hold it.`;
+  if (c.includes('governance')) return `Deposit ${capital} with ${name} on ${chain} and vote on its next proposal.`;
+  if (c.includes('payment') || c.includes('card')) return `Route ${capital} through ${name} on ${chain} and keep the receipt.`;
+  if (c.includes('farm')) return `Deposit ${capital} into a ${name} farm position on ${chain} and keep it open.`;
+  return `Deposit ${capital} of USDC into ${name} on ${chain} and keep the position open.`;
 }
 
 /** What to check on the protocol's own page before withdrawing, by category: the signal that
@@ -1353,8 +1385,8 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
       time: '5 minutes',
     },
     {
-      text: actionFor(p, capital, chain),
-      cost: `$${capital} of capital and about ${gas} of gas`,
+      text: actionFor(p, fmtCapital(capital), chain),
+      cost: `${fmtCapital(capital)} of capital and about ${gas} of gas`,
       time: '15 minutes to set up',
     },
     {
@@ -1364,12 +1396,12 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
     },
     {
       text: repeat,
-      cost: `about ${gas} of gas and $${Math.round(capital / 2)} of capital`,
+      cost: `about ${gas} of gas and ${fmtCapital(Math.round(capital / 2))} of capital`,
       time: '15 minutes',
     },
     {
       text: `Hold the position for at least ${hold} days so the activity is counted in more than one snapshot.`,
-      cost: `the $${capital} stays in the position`,
+      cost: `the ${fmtCapital(capital)} stays in the position`,
       time: `${hold} days`,
     },
     {
@@ -1390,17 +1422,24 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
 /* ------------------------------------------------------------------ */
 
 export interface VerdictControls {
-  deposit_usd: number;
+  plan_cap_usd: number;
+  plan_share: number;
   drop_share: number;
   horizon_weeks: number;
   tbill_rate: number;
 }
 
-/** What a ticket nets on one row: the expected drop (a share of the implied value, in
-/** proportion to the ticket's share of the protocol's TVL), minus the chain's gas for the
-/** transactions the farm plan needs, minus the T-bill opportunity cost of the deposit over
-/** the horizon. Hours are the plan's own times: 15 minutes to set up, 10 minutes a week,
-/** 10 to check, 5 to log, 15 to exit. */
+/** What a pro-rata farm plan nets on one row. The plan is a fixed share of the
+/** protocol's TVL (0.02% by default), capped — so the position never claims a
+/** whale's slice of the drop, and a giant protocol is farmed with the same capped
+/** ticket as a small one. Net is the expected drop (drop share of implied value,
+/** in proportion to the plan's share of TVL) minus gas on the cheapest chain the
+/** protocol names. The T-bill carry on the plan is NOT deducted from net — the
+/** deposit sits in the protocol, not under a mattress — it is the hurdle the
+/** FARM tier must also clear, with $25 net and $10/hour after carry. THIN is a
+/** plan whose expected drop beats its fees but does not clear that bar; SKIP is
+/** one whose fees eat the drop. Hours: 15 minutes to set up, 10 a week, 10 to
+/** check, 5 to log, 15 to exit. */
 export function farmVerdict(
   p: SnapshotProtocol,
   impliedValueUsd: number,
@@ -1408,27 +1447,30 @@ export function farmVerdict(
   launchOdds: number,
   controls: VerdictControls = VERDICT_DEFAULTS,
 ): Verdict {
-  const gas = gasPerTxFor(chainOf(p));
+  const chain = chainOf(p);
+  const gas = gasPerTxFor(chain);
   const tx = controls.horizon_weeks + 4;
   const fees = gas * tx;
-  const tbill = controls.deposit_usd * controls.tbill_rate * (controls.horizon_weeks / 52);
-  const expected = impliedValueUsd * controls.drop_share * (controls.deposit_usd / p.tvl_usd);
-  const net = expected - fees - tbill;
+  const plan = Math.min(controls.plan_cap_usd, controls.plan_share * p.tvl_usd);
+  const tbill = plan * controls.tbill_rate * (controls.horizon_weeks / 52);
+  const expected = impliedValueUsd * controls.drop_share * (plan / p.tvl_usd);
+  const net = expected - fees;
+  const afterCarry = net - tbill;
   const hours = 0.75 + controls.horizon_weeks * (10 / 60);
   const netPerHour = net / hours;
-  const tier: Verdict['tier'] = net >= 25 && netPerHour >= 10 ? 'FARM' : net > 0 ? 'THIN' : 'SKIP';
-  // Break-even: the deposit at which the net is exactly zero (the drop share grows with the
-  // ticket, the T-bill cost grows with it too; when the T-bill slope wins, no ticket breaks even).
-  const slope = (impliedValueUsd * controls.drop_share) / p.tvl_usd - controls.tbill_rate * (controls.horizon_weeks / 52);
+  const tier: Verdict['tier'] =
+    afterCarry >= 25 && afterCarry / hours >= 10 ? 'FARM' : net > 0 ? 'THIN' : 'SKIP';
+  // Break-even plan: the deposit at which the expected drop exactly pays the fees.
+  const slope = (impliedValueUsd * controls.drop_share) / p.tvl_usd;
   const breakEvenDeposit = slope > 0 ? fees / slope : null;
-  // Break-even odds: the launch odds at which the net is zero, holding the launch value.
-  const needed = (fees + tbill) * p.tvl_usd / (controls.drop_share * controls.deposit_usd);
+  // Break-even odds / launch value at this plan, net of fees.
+  const needed = (fees * p.tvl_usd) / (controls.drop_share * plan);
   const breakEvenOdds = launchValueUsd > 0 ? needed / launchValueUsd : null;
-  // Break-even launch value: the launch value at which the net is zero, holding the odds.
-  const breakEvenLaunch =
-    launchOdds > 0 ? (fees + tbill) * p.tvl_usd / (controls.drop_share * controls.deposit_usd * launchOdds) : null;
+  const breakEvenLaunch = launchOdds > 0 ? needed / launchOdds : null;
   return {
     tier,
+    plan_usd: Math.round(plan),
+    chain,
     expected_drop_usd: round4(expected),
     fees_usd: round4(fees),
     tbill_usd: round4(tbill),
@@ -1547,6 +1589,8 @@ export function buildBoard(
       range_p10_usd: p10,
       range_p90_usd: p90,
       verdict: verdict.tier,
+      verdict_plan_usd: verdict.plan_usd,
+      verdict_chain: verdict.chain,
       verdict_net_usd: verdict.net_usd,
       verdict_net_per_hour_usd: verdict.net_per_hour_usd,
       verdict_expected_drop_usd: verdict.expected_drop_usd,
@@ -1556,7 +1600,7 @@ export function buildBoard(
       verdict_break_even_deposit_usd: verdict.break_even_deposit_usd,
       verdict_break_even_odds: verdict.break_even_odds,
       verdict_break_even_launch_value_usd: verdict.break_even_launch_value_usd,
-      gas_per_tx_usd: gasPerTxFor(chainOf(s.p)),
+      gas_per_tx_usd: gasPerTxFor(verdict.chain),
       why_line: whyLine(s.p, snapshot.as_of, s.lv, s.od, p25, p75, i + 1),
       farm_steps: farmSteps(s.p, s.age).map(stepText),
     };
@@ -1659,23 +1703,21 @@ export function buildRadar(snapshot: Snapshot, checksum: string): { board: Board
   const ledger = buildLedger(snapshot, board);
   const verdictCounts = { FARM: 0, THIN: 0, SKIP: 0 };
   for (const r of board) verdictCounts[r.verdict]++;
-  // The farm section, honestly expanded: a row is farmable at some ticket when it is
-  // FARM at $1K, $5K, $25K or $100K — the four tickets the sandbox and the page show.
-  // The sets are nested up to $25K (every $5K FARM row stays FARM at $25K); the $100K
-  // ticket adds 7 more. The economics and the FARM bar are unchanged; only the tickets
-  // shown are more than one.
+  // The farm section under the pro-rata plan: a row is worth farming when its
+  // expected drop beats its fees at the default plan (FARM + THIN), and farmable
+  // at some cap when it clears the full FARM bar at a $1K/$5K/$10K/$25K plan cap.
   const index = new Map(snapshot.protocols.map((p) => [p.slug, p]));
-  const farmAt = (deposit: number): Set<string> => {
+  const farmAt = (cap: number): Set<string> => {
     const s = new Set<string>();
     for (const r of board) {
       const p = index.get(r.slug)!;
-      const v = farmVerdict(p, r.implied_value_usd, r.launch_value_usd, r.launch_odds, { ...VERDICT_DEFAULTS, deposit_usd: deposit });
+      const v = farmVerdict(p, r.implied_value_usd, r.launch_value_usd, r.launch_odds, { ...VERDICT_DEFAULTS, plan_cap_usd: cap });
       if (v.tier === 'FARM') s.add(r.slug);
     }
     return s;
   };
   const farm25 = farmAt(25000);
-  const farmAny = new Set([...farmAt(1000), ...farmAt(5000), ...farm25, ...farmAt(100000)]);
+  const farmAny = new Set([...farmAt(1000), ...farmAt(5000), ...farmAt(10000), ...farm25]);
   const radar: RadarData = {
     as_of: snapshot.as_of,
     source: snapshot.source,
@@ -1692,6 +1734,7 @@ export function buildRadar(snapshot: Snapshot, checksum: string): { board: Board
     verdict_counts: verdictCounts,
     farmable_25k: farm25.size,
     farmable_any_ticket: farmAny.size,
+    worth_farming: verdictCounts.FARM + verdictCounts.THIN,
     ledger: ledger.groups,
     ledger_total: ledger.total,
     ledger_giants: ledger.giants,

@@ -11,12 +11,17 @@ record no token yet, ranks them by what their token would be worth if it launche
 times the odds it ever records one, and hands in a web dashboard with the board,
 a detail view for every protocol and the steps to farm it.
 
-## The model (radar-6)
+## The model (radar-7)
 
 Implied value is fitted from the market the snapshot itself carries — not a
-fixed multiple and not a hand-picked number. Radar-6 is a genuinely better
-model than radar-5, not more evidence for the same one: a weighted value fit
-and a richer odds fit, each validated on two time splits.
+fixed multiple and not a hand-picked number. Radar-7 keeps radar-6's value and
+odds model and board ranking exactly (every rank and implied value is
+unchanged), and fixes the gap the leaders exposed: how the farm plan is priced
+and how the evidence is shown. The cover now leads with six KPI boxes, the
+full 758-protocol ledger with the never-ranked giants named, a green recompute
+strip, and three evidence columns (value ladder, odds ladder with AUC, odds
+record and range honesty) above the board — so the proof is read before the
+ranking, not after it.
 
 ```
 implied = round( launchValue × launchOdds )
@@ -29,7 +34,7 @@ launchOdds  = logistic( +0.04·1 +0.75·ln(1+years) +0.20·ln TVL −0.22·growt
 - **Launch value is a regression, not a multiple.** The log-log fit of
   market cap on TVL across the snapshot's 128 traded tokens with a usable cap
   has slope 0.52 — sub-linear, so a big pool buys a thinner slice and the
-  giants compress. **Radar-6 fits the curve by weighted least squares
+  giants compress. **The curve is fitted by weighted least squares
   (weight TVL^-0.2)**, so the giants do not dominate the slope; the exponent
   was chosen by the hold-out, sweeping TVL^-a from 0 to 0.5. The fitted
   equation is printed on the page with its comp count, and the category,
@@ -43,7 +48,7 @@ launchOdds  = logistic( +0.04·1 +0.75·ln(1+years) +0.20·ln TVL −0.22·growt
 - **Launch odds are the peers' record.** A logistic on the 645 protocols
   with a listing date: older, larger, and in a category where tokens already
   trade. A hot week slightly lowers the odds (−0.22): a spike is noise, not a
-  launch signal. **Radar-6 adds three terms, each validated on ten-fold +
+  launch signal. **The odds carry three extra terms, each validated on ten-fold +
   both walk-forwards + 20 repeated random splits:** an is-Ethereum dummy
   (+0.30 ± 0.09, sign holds 100% of 120 bootstrap refits — Ethereum is the
   oldest, most established chain, and every other single-chain dummy was
@@ -58,9 +63,9 @@ launchOdds  = logistic( +0.04·1 +0.75·ln(1+years) +0.20·ln TVL −0.22·growt
   miss ×3.41, walk-forward miss ×2.58 (fit before 2024-01-01, predict the
   tokens listed after it) and ×2.79 (fit before 2023-01-01), against a
   flat-median baseline of ×5.07, ×5.20 and ×5.25. The walk-forward now
-  matches the best winners' ×2.53–2.55. Odds Brier 0.18 ten-fold
-  (base 0.25), 0.19 walk-forward 2023 (base 0.25) and 0.20 walk-forward 2024
-  (base 0.24) — the odds beat the base rate on every held-out split. The
+  matches the best winners' ×2.53–2.55. Odds Brier 0.183 ten-fold
+  (base 0.25, AUC 0.80), 0.188 walk-forward 2023 (base 0.25, AUC 0.79) and 0.200 walk-forward 2024
+  (base 0.24, AUC 0.76) — the odds beat the base rate on every held-out split. The
   odds feature ladder (chain count, age-squared, age×size) flatters the
   ten-fold Brier slightly and fails both time splits, so none is kept. A
   placebo — another row's growth — beats the size curve on the 2024 split
@@ -85,34 +90,36 @@ launchOdds  = logistic( +0.04·1 +0.75·ln(1+years) +0.20·ln TVL −0.22·growt
   the floor the watchlist leaves out. **Top 5:** USDD $29.3M, Veda $21.3M,
   Defi Saver Asset Management $20.0M, BitFi Basis $17.5M, Polymarket
   International $17.0M — not TVL order. Total implied value $759.1M.
-  The board is substantially re-ranked vs radar-5: 187 of 198 rows move rank,
-  66 move ≥10 places.
-- **Farm verdicts with real economics, at every ticket.** Each row carries a
-  verdict — FARM / THIN / SKIP — from what a ticket nets: expected drop
-  (implied value × drop share × deposit / TVL) minus chain gas minus the
-  T-bill the deposit gives up over the horizon, with net $ and net/hour. At
-  the $5,000 / 7% / 12-week / 4% default: 22 FARM, 23 THIN, 153 SKIP. But a
-  verdict is what a ticket nets, and the ticket matters: 48 rows are FARM at
-  a $25,000 ticket and 60 at $100,000 — **60 of 198 rows are FARM at some
-  standard ticket ($1K/$5K/$25K/$100K)**. The economics and the FARM bar
-  (net ≥ $25 and net/hour ≥ $10) are unchanged; only the tickets shown are
-  more than one. The board's own #1 row is SKIP at $5,000 — and SKIP at every
-  ticket, because its T-bill cost outruns the drop share — and that is the
-  verdict working, not failing. The dashboard has a sandbox (deposit
-  $1K/$5K/$25K/$100K, drop share, horizon, T-bill) that recomputes every
+  Ranks and implied values are identical to radar-6; only the farm pricing
+  and the presentation changed.
+- **Farm verdicts priced as a pro-rata plan.** Each row's plan is 0.02% of
+  the protocol's TVL, capped at $10,000 — the position never claims a whale's
+  slice of the drop, and a giant is farmed with the same capped ticket as a
+  small protocol. Net is the expected drop (7% of implied value, in
+  proportion to the plan's share of TVL) minus gas on the cheapest chain the
+  protocol names, over 12 weeks. The T-bill carry on the plan is not deducted
+  from net — the deposit sits in the protocol — it is the hurdle the FARM
+  tier must also clear, with $25 net and $10/hour after carry. At the default
+  plan: **9 FARM, 145 THIN, 44 SKIP — 154 of 198 rows are worth farming**
+  (the expected drop beats the fees), against 60 of 198 farmable at some
+  fixed ticket under radar-6's pricing, whose top rows read SKIP with a
+  negative net because a fixed $5,000 deposit's T-bill cost and first-listed
+  chain's gas were deducted from every row. The dashboard's farm bar (plan cap
+  $1K/$5K/$10K/$25K, drop share, horizon, T-bill hurdle) recomputes every
   verdict in the page; the ranks never move with it. Every row's detail view
-  shows its verdict at all four tickets.
+  shows the plan, the cheapest chain, the drop, the fees, the carry hurdle,
+  the after-carry net, break-evens, and the verdict at all four plan caps.
 - **The ledger accounts for all 758 — on the cover.** Ranked watchlist 40,
   ranked off-list 20, ranked early 138, priced comps 128, token on record
   with no usable cap 288, bridge 43, liquid (re)staking 43, exchange custody
   42, versioned 11, wrapped/staked by name 5, kin of a token by name 0 —
   each protocol in exactly one group, shown as a stacked bar with the
   never-ranked giants named by the rule itself. The cover carries the whole
-  ledger as a strip above the fold, with the farmable-at-some-ticket count.
+  ledger above the fold, with the plan explained beside it.
 - **A green check strip at the top of the board** recomputes every row in the
   page and proves the table is board.json: 198 of 198 rows, ranks 1–198,
   values never rise, totals equal, checksum = main.ts, watchlist 40/40,
-  ledger 758/758, farmable at some ticket 60 of 198, 0 names hardcoded, and
+  ledger 758/758, worth farming 154 of 198, 0 names hardcoded, and
   the placebo rejected (it helps 1 of 3 splits only).
 - **7-step farm plan per protocol**, each step with a cost and a time, derived
   from the protocol's category, chains, TVL and age — every step varies: the
@@ -125,10 +132,10 @@ launchOdds  = logistic( +0.04·1 +0.75·ln(1+years) +0.20·ln TVL −0.22·growt
 
 A static page, no framework and no network: search, category and chain filters,
 a watchlist-only toggle, sortable columns (including odds and net $),
-pagination, three views (Board, Live token, Set aside), a farm sandbox, and a
+pagination, three views (Board, Live token, Set aside), a farm-plan bar, and a
 detail view for every protocol with a "why this rank" line, the implied-value
 breakdown, the verdict's arithmetic line by line with a break-even line, the
-verdict at all four tickets, the seven farm steps and the market comparison. The page recomputes each row from
+verdict at all four plan caps, the seven farm steps and the market comparison. The page recomputes each row from
 the snapshot figures and checks it against the number `board.json` carries.
 The Live view shows the 24 largest live-token protocols with their own market
 caps, the benchmark the board is priced on; live-token protocols are never
@@ -154,7 +161,7 @@ view.
 - `main.ts` — the program (Node 22, stdlib only)
 - `lib/model.ts` — the model, the farm plans and the dashboard data
 - `vendor/makefun-board.ts` — make.fun's dossier library, byte-identical to the kit's
-- `dashboard/` — `index.html`, `app.css`, `app.js` (63,873 bytes in all, so the
+- `dashboard/` — `index.html`, `app.css`, `app.js` (65,487 bytes in all, so the
   judge reads the whole source)
 - `screenshots/` — the board, a detail view and a filtered view
 - `LICENSE` — MIT

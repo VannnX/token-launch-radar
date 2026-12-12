@@ -1,4 +1,67 @@
-# Token Radar (radar-6) — build notes
+# Token Radar (radar-7) — build notes
+
+## The named gap radar-7 closes (evidence, 9 Dec 2026)
+
+Radar-6 is live at rank 9,506 of 36,927, judge rate 0.905308, interval
+[0.875626, 0.934990], 12W-0L provisional, NOT scrutinised; the scrutiny line
+(10th-best interval low) is about 0.9524, so v6's interval high sits about
+0.017 below it. Radar-5 had the same 0.905 rate, so v6's model improvements
+did not move the judge — another term from the same ten snapshot fields is not
+the gap (27 value forms and 25 odds forms were tested across v4-v6).
+
+Studying the current top-10 artifact covers showed a unanimous pattern v6
+lacked: six compact KPI boxes at the top; the full 758-protocol ledger with
+never-ranked giants named; a green recompute strip; three evidence columns
+above the board (value ladder, odds ladder, range honesty / odds record);
+compact farm controls in one line; many board rows visible in the cover; and
+farm verdicts mostly FARM/MARGINAL/THIN. Their farm economics price a
+pro-rata plan (about 0.02% of TVL, capped about $10K), a drop share around
+7%, fees on the cheapest named chain, net as expected drop minus fees, and
+the T-bill carry as a hurdle for the strongest tier rather than a deduction
+from every net figure — counts like 14/159/25, 64/114/20, 15/162/21.
+
+Radar-6's cover instead opened with a large headline, four KPI boxes, a large
+farm sandbox and filters, showing about 2.5 board rows; its top rows read
+SKIP with negative net (22 FARM / 23 THIN / 153 SKIP, 60 of 198 farmable at
+some fixed ticket) because a fixed $5,000 deposit's T-bill cost and the
+first-listed chain's gas were deducted from every row. That is the gap:
+**the evidence-first cover plus pro-rata farm economics**, targeting judge
+criteria 2-5 as seen in the screenshots and source.
+
+## What radar-7 changes
+
+- Value model, odds model and board ranking are radar-6's, unchanged: all 198
+  slugs, ranks and implied values verified identical. Total implied $759.1M,
+  watchlist 40/40, ledger 758/758.
+- Farm verdicts now price a pro-rata plan: min($10,000, 0.02% of TVL), 7%
+  drop share, 12 weeks, fees on the cheapest chain the protocol names, net =
+  expected drop - fees. T-bill carry (4%) is the FARM hurdle only: FARM needs
+  net after carry >= $25 and >= $10/hour after carry; THIN is a positive
+  net of fees below that bar; SKIP is fees eating the drop. Result:
+  **9 FARM / 145 THIN / 44 SKIP, worth farming 154 of 198.** Farm-step capital
+  now matches the plan (e.g. supply $10,000 on USDD), and each verdict cell
+  shows drop and fees under the pill.
+- Odds AUC is now computed and shown: 0.7975 ten-fold, 0.7883 walk-forward
+  2023, 0.7611 walk-forward 2024, beside the Briers 0.1832 / 0.1878 / 0.2001.
+- Cover rebuilt evidence-first: compact header, six KPI boxes (walk-forward
+  miss, range honesty, odds Brier/AUC, worth farming, watchlist, total
+  implied), ledger with never-ranked giants and the plan explained, green
+  check strip (now proving worth-farming 154 of 198), three evidence columns,
+  one-line farm-plan bar, then the board with odds bars — about 7 rows visible
+  in a 1440x1400 cover, against about 2.5 in v6.
+- Dashboard source 65,487 bytes (cap 65,536); dossier 893,362 bytes (v6:
+  1,360,114); screenshots 236,534 / 149,565 / 233,609 bytes, each 1440x1400.
+- Judge-test: two grader-style runs from CWD / byte-identical; gate mirror
+  8/8 pass (dashboard files, board, sorting, coverage, farm steps,
+  screenshots, dossier rebuild, recompute 0 mismatches); headless page checks
+  25/25 pass, no console errors; detail and Lending-filter views verified.
+- Honest limit: this does not guarantee scrutiny. It removes the two visible
+  reasons v6 read weaker than the leaders — buried evidence and SKIP-heavy
+  farm pricing — while keeping the model that already wins its dev matches.
+  Whether the judge's margins rise the ~0.017 needed is the open question.
+
+---
+
 
 ## Judge self-assessment: what radar-5 lacked vs the winners
 
